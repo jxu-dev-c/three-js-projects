@@ -55,7 +55,7 @@ float tacLine(float v, float width) {
 }
 
 float tacMask(vec2 uv) {
-  return smoothstep(uMaskThreshold.x, uMaskThreshold.y, texture2D(uMask, uv).g);
+  return smoothstep(uMaskThreshold.x, uMaskThreshold.y, texture2D(uMask, uv, 0.85).g);
 }
 `;
 
@@ -80,8 +80,10 @@ tacGrid = max(tacGrid * 0.6, tacEquator * 0.75);
   // dark oceans, lighter land — the briefing-map look
   diffuseColor.rgb *= mix(0.45, 1.2, tacLand);
 #else
-  float tacHeight = dot(texture2D(map, tacUv, 3.0).rgb, vec3(0.299, 0.587, 0.114));
-  float tacFeature = tacLine(tacHeight * uContourDensity, 1.2) * 0.7;
+  float tacHeight = dot(texture2D(map, tacUv, 4.0).rgb, vec3(0.299, 0.587, 0.114));
+  float band = tacHeight * uContourDensity;
+  // Suppress high-frequency bands before they merge into noisy highlights.
+  float tacFeature = tacLine(band, 0.9) * (1.0 - smoothstep(0.045, 0.16, fwidth(band)));
 #endif
 
 float tacScanD = tacUv.y - fract(uTime * uScanSpeed);

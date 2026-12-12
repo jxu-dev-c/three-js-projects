@@ -32,14 +32,14 @@ export const Moon = async (
   // Sparse, faint contours let the crater texture and relief lead.
   const uniforms = applyTacticalSurface(material, {
     mode: "contour",
-    contourDensity: 5,
+    contourDensity: 3,
     grade: 0.35,
-    lineIntensity: 0.16,
+    lineIntensity: 0.075,
     gridIntensity: 0.14,
     scanIntensity: 0.12,
     nightFill: 0.12,
   });
-  const surface = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 96, 96), material);
+  const surface = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 192, 128), material);
 
   group.add(
     surface,

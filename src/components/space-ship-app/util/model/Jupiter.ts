@@ -39,7 +39,7 @@ export const JupiterPlanet = async (
     mode: "contour",
     contourDensity: 3,
     grade: 0.4,
-    lineIntensity: 0.09,
+    lineIntensity: 0.04,
     gridIntensity: 0.14,
     scanIntensity: 0.12,
     nightFill: 0.1,
@@ -55,14 +55,14 @@ export const JupiterPlanet = async (
   });
   const europaUniforms = applyTacticalSurface(europaMaterial, {
     mode: "contour",
-    contourDensity: 6,
+    contourDensity: 3,
     grade: 0.8,
     tint: COLOR.ice,
-    lineIntensity: 0.6,
+    lineIntensity: 0.08,
     gridIntensity: 0.25,
     nightFill: 0.2,
   });
-  const europa = new THREE.Mesh(new THREE.SphereGeometry(EUROPA.radius, 48, 48), europaMaterial);
+  const europa = new THREE.Mesh(new THREE.SphereGeometry(EUROPA.radius, 128, 96), europaMaterial);
   const europaRoll = new THREE.Group();
   europaRoll.rotation.z = EUROPA.roll * DEG;
   const europaIncl = new THREE.Group();

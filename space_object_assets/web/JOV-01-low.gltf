@@ -1,0 +1,499 @@
+{
+  "asset": {
+    "generator": "Cosmodyn / Sculta 0.4.6",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 8952,
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5120,
+      "count": 5530,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 1
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 5530,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 2
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5120,
+      "count": 5530,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 3
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2004,
+      "normalized": false,
+      "byteOffset": 17904,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5120,
+      "count": 1306,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 4
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 1306,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 5
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5120,
+      "count": 1306,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 6
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 5530,
+      "max": [
+        32767,
+        12460,
+        25672
+      ],
+      "min": [
+        -32767,
+        -12460,
+        -25672
+      ],
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 7
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 5530,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 8
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 1306,
+      "max": [
+        16476,
+        32767,
+        17775
+      ],
+      "min": [
+        -16476,
+        -32767,
+        -17775
+      ],
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 9
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 1306,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 10
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 1,
+      "byteOffset": 0,
+      "byteLength": 21912,
+      "target": 34963,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 0,
+          "byteLength": 3679,
+          "mode": "TRIANGLES",
+          "byteStride": 2,
+          "count": 10956
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 21912,
+      "byteLength": 22120,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 3680,
+          "byteLength": 5662,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 5530
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 44032,
+      "byteLength": 22120,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 9344,
+          "byteLength": 15489,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 5530
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 66152,
+      "byteLength": 22120,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 24836,
+          "byteLength": 5353,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 5530
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 88272,
+      "byteLength": 5224,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 30192,
+          "byteLength": 1266,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 1306
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 93496,
+      "byteLength": 5224,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 31460,
+          "byteLength": 3465,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 1306
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 98720,
+      "byteLength": 5224,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 34928,
+          "byteLength": 1177,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 1306
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 103944,
+      "byteLength": 44240,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 36108,
+          "byteLength": 23910,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 5530
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 148184,
+      "byteLength": 22120,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 60020,
+          "byteLength": 19265,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 5530
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 170304,
+      "byteLength": 10448,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 79288,
+          "byteLength": 6024,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 1306
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 180752,
+      "byteLength": 5224,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 85312,
+          "byteLength": 4376,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 1306
+        }
+      }
+    }
+  ],
+  "samplers": [
+    {
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 3,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    },
+    {
+      "source": 1,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "hull",
+      "mimeType": "image/jpeg",
+      "uri": "textures/hull.jpg"
+    },
+    {
+      "name": "orm",
+      "mimeType": "image/jpeg",
+      "uri": "textures/orm.jpg"
+    },
+    {
+      "name": "normal",
+      "mimeType": "image/jpeg",
+      "uri": "textures/normal.jpg"
+    },
+    {
+      "name": "emission",
+      "mimeType": "image/png",
+      "uri": "textures/emission.png"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "JOV-01-low.bin",
+      "byteLength": 89688
+    },
+    {
+      "byteLength": 185976,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      }
+    }
+  ],
+  "materials": [
+    {
+      "name": "Cosmodyn",
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 3
+        }
+      },
+      "emissiveFactor": [
+        1,
+        1,
+        1
+      ],
+      "emissiveTexture": {
+        "index": 1
+      },
+      "normalTexture": {
+        "index": 2
+      },
+      "occlusionTexture": {
+        "index": 3
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Structure",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 1,
+            "COLOR_0": 2,
+            "TANGENT": 3,
+            "POSITION": 8,
+            "TEXCOORD_0": 9
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "IceDrill",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 5,
+            "COLOR_0": 6,
+            "TANGENT": 7,
+            "POSITION": 10,
+            "TEXCOORD_0": 11
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "Structure",
+      "extras": {
+        "parts": 78
+      },
+      "translation": [
+        -0.35249996185302734,
+        3.990000009536743,
+        1.4369981288909912
+      ],
+      "scale": [
+        10.492500305175781,
+        10.492500305175781,
+        10.492500305175781
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "IceDrill",
+      "extras": {
+        "parts": 17
+      },
+      "translation": [
+        11.358039379119873,
+        3.9300019443035126,
+        -1.1920928955078125e-7
+      ],
+      "scale": [
+        4.240001946687698,
+        4.240001946687698,
+        4.240001946687698
+      ],
+      "mesh": 1
+    }
+  ],
+  "scenes": [
+    {
+      "name": "JOV-01",
+      "extras": {
+        "id": "JOV-01",
+        "units": "m",
+        "solids": 95,
+        "lod": 1
+      },
+      "nodes": [
+        0,
+        1
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization"
+  ],
+  "extensionsRequired": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization"
+  ]
+}

@@ -1,7 +1,16 @@
 import * as THREE from 'three';
-import { buildStations, pickStation, StationData } from './stations';
+import { buildStations, pickStation, pickStationInstance, StationData } from './stations';
 
-jest.mock('./preparation', () => ({ yieldToFrame: () => Promise.resolve() }));
+import { detailFor } from './stationModel';
+
+jest.mock('./fleet', () => ({
+  loadAssembly: async () => {
+    const THREE = require('three');
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 2),
+      new THREE.MeshStandardMaterial({ map: new THREE.Texture() }));
+    return new THREE.Group().add(hull);
+  },
+}));
 jest.mock('three/examples/jsm/renderers/CSS2DRenderer.js', () => {
   const THREE = require('three');
   return { CSS2DObject: class extends THREE.Object3D {
@@ -53,4 +62,43 @@ test('picking ignores hidden sites and sites behind the camera', async () => {
   object.position.z = 10;
   object.updateMatrixWorld(true);
   expect(pickStation(registry, camera, innerWidth / 2, innerHeight / 2)).toBeNull();
+});
+
+test('LOD thresholds are ordered and stable on both sides of each switch', () => {
+  expect(detailFor(160, 'far')).toBe('near');
+  expect(detailFor(140, 'near')).toBe('near');
+  expect(detailFor(140, 'far')).toBe('far');
+  expect(detailFor(127, 'near')).toBe('far');
+  expect(detailFor(19, 'far')).toBe('point');
+  expect(detailFor(23, 'point')).toBe('point');
+  expect(detailFor(23, 'far')).toBe('far');
+  expect(detailFor(26, 'point')).toBe('far');
+});
+
+test('a fleet shares geometry, resolves each LOD independently and isolates the selected model', async () => {
+  const planet = new THREE.Group();
+  const site = { ...data[0], id: 'LNA-01', count: 3, orbit: { radius: 0, speed: 0 } };
+  const rig = await buildStations(planet, { planet: { mesh: planet, radius: 15 } }, [site]);
+  const objects = rig.registry.get(site.id)!.objects;
+  const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 20000);
+  objects.forEach((o, i) => {
+    o.parent!.rotation.y = 0;
+    o.position.z = -[10, 65, 400][i];
+  });
+  const geometry = (o: THREE.Object3D) => (o.children[0].children[0] as THREE.Mesh).geometry;
+  expect(geometry(objects[0])).toBe(geometry(objects[1]));
+  rig.update(0, camera);
+  const visible = () => objects.map(o => o.children.filter(c => c.visible).map(c => c.name));
+  expect(visible()).toEqual([['near'], ['far'], ['point']]);
+  objects[1].position.x = 16;
+  const point = objects[1].getWorldPosition(new THREE.Vector3()).project(camera);
+  const hit = pickStationInstance(rig.registry, camera, innerWidth * (point.x + 1) / 2, innerHeight / 2)!;
+  expect(hit.object).toBe(objects[1]);
+  hit.entry.target = hit.object;
+  rig.setFocus(site.id);
+  rig.update(0, camera);
+  expect(objects.map(o => o.visible)).toEqual([false, true, false]);
+  rig.setFocus(null);
+  rig.update(0, camera);
+  expect(objects.every(o => o.visible)).toBe(true);
 });

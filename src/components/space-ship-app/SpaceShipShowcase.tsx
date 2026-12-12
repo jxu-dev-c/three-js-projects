@@ -9,9 +9,11 @@ import { Moon } from "./util/model/Moon";
 import { Earth } from "./util/model/Earth";
 import { JupiterPlanet } from "./util/model/Jupiter";
 import { convertMouseCoordinate } from "./util/camera/camera";
+import { bindInspection } from "./util/camera/inspection";
 import { CameraRig } from "./util/camera/cameraRig";
 import {
   pickStation,
+  pickStationInstance,
   StationData,
   StationEntry,
   StationRegistry,
@@ -26,7 +28,7 @@ import {
   SECTOR_SELECT_EVENT,
   transitDuration,
 } from "./util/tactical/systemMap";
-import { preparePlanet } from "./util/tactical/preparation";
+import { fleetLighting, preparePlanet, warmScene } from "./util/tactical/preparation";
 import { createLazyPlanet, PLANET_LOADED_EVENT } from "./util/tactical/lazyPlanet";
 import { createStarChart } from "./util/tactical/starChart";
 
@@ -52,14 +54,12 @@ export default function SpaceShipShowcase(props: IAppProps) {
   const [isInited, setIsInited] = useState(false);
   // display power-up sequence that runs once, right after the boot loader
   const [isBooting, setIsBooting] = useState(true);
-  const [mouseMoveCoordinate, setMouseMoveCoordinate] = useState({
-    x: 0,
-    y: 0,
-  });
+  const mouse = useRef({ x: 0, y: 0 });
   const [loadingProgress, setLoadingProgress] = useState<any>({});
   const [activeMesh, setActiveMesh] = useState<number>(0);
   const [renderInstance, setRenderInstance] = useState<any>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
   // bumps when a planet finishes streaming in, so its site registry re-renders
   const [loadedTick, setLoadedTick] = useState(0);
   const planetsRef = useRef<THREE.Group[]>([]);
@@ -72,13 +72,6 @@ export default function SpaceShipShowcase(props: IAppProps) {
 
   const fetchPlanetObject = (activeNum: number): any =>
     UI_DATA["3D"].find((item) => item.objectNum === activeNum);
-
-  const calculateMeshRotation = (event: MouseEvent) => {
-    if ((window as any).lastMouseX) {
-      const diff = (window as any).lastMouseX - event.clientX;
-      return diff / 1000;
-    }
-  };
 
   const NAV_DATA = UI_DATA["2D"].Navigation;
 
@@ -101,11 +94,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
 
   const LoadingObject = UI_DATA["2D"].Loader;
 
-  // Free screen regions for camera framing. On desktop the focused site and the
-  // briefing panel are composed as one group: subject left, panel beside it at
-  // the same height, the group biased left so the right of the screen stays
-  // open. The panel reads its position from the CSS variables set here; the
-  // mobile bottom sheet (52vh tall, 16px from the bottom) is laid out in CSS.
+  // Reserve the right column on desktop and the bottom sheet on mobile.
   const MOBILE_BREAKPOINT = 992;
   const FOCUS_BOTTOM = 76;
   function updateFramingInsets() {
@@ -114,32 +103,28 @@ export default function SpaceShipShowcase(props: IAppProps) {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const header = document.querySelector(".hud-header")?.getBoundingClientRect().bottom ?? 100;
+    const full = document.querySelector(".inspection-tools.is-expanded");
     if (w < MOBILE_BREAKPOINT) {
       const opWindow = document.querySelector(".op-window")?.getBoundingClientRect().height ?? 0;
       rig.setInsets({
         overview: { top: header, right: 0, bottom: opWindow ? opWindow + 24 : 0, left: 0 },
-        focus: { top: header + 8, right: 0, bottom: h * 0.52 + 24, left: 0 },
+        focus: { top: header + 8, right: 0, bottom: full ? 80 : h * 0.52 + 58, left: 0 },
       });
     } else {
       const regionHeight = h - header - FOCUS_BOTTOM;
       const panelWidth = Math.min(460, w - 80);
-      // the rig sizes the subject's bounding radius to 0.4 of the region's short
-      // side; sprawling models (arms, panels) reach ~70% of that sphere
-      const subjectReach = regionHeight * 0.4 * 0.72;
-      const gap = 80;
-      const groupWidth = subjectReach * 2 + gap + panelWidth;
-      const subjectX = Math.max((w - groupWidth) * 0.42, 24) + subjectReach;
+      const panelLeft = w - panelWidth - 32;
       const centerY = header + regionHeight / 2;
       rig.setInsets({
         overview: { top: header, right: 0, bottom: 60, left: 0 },
-        // a region centred on subjectX puts the lens-shifted subject there
-        focus: { top: header, right: Math.max(w - subjectX * 2, 0), bottom: FOCUS_BOTTOM, left: 0 },
+        focus: { top: header, right: full ? 24 : w - panelLeft + 16, bottom: FOCUS_BOTTOM + 20, left: 24 },
       });
       const root = document.documentElement.style;
-      root.setProperty("--briefing-left", `${subjectX + subjectReach + gap}px`);
+      root.setProperty("--briefing-left", `${panelLeft}px`);
       root.setProperty("--briefing-cy", `${centerY}px`);
       root.setProperty("--briefing-max-h", `${regionHeight}px`);
-      root.setProperty("--briefing-cx", `${subjectX + subjectReach + gap + panelWidth / 2}px`);
+      root.setProperty("--briefing-cx", `${panelLeft + panelWidth / 2}px`);
+      root.setProperty("--inspection-cx", `${panelLeft / 2 + 4}px`);
     }
   }
 
@@ -176,8 +161,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
         updateFramingInsets();
         setLoadingProgress(LoadingObject[2]);
 
-        // Bodies start as procedural stand-ins; full textures and sites stream in
-        // on demand, with Terra prepared in the background after Home is interactive.
+        // Keep lightweight proxies for constrained devices and failed loads.
         let prepare: ((group: THREE.Group) => Promise<void>) | undefined;
         const prepareLoaded = (group: THREE.Group) => prepare?.(group) ?? Promise.resolve();
         const ORIGIN = { Px: 0, Py: 0, Pz: 0 };
@@ -210,8 +194,13 @@ export default function SpaceShipShowcase(props: IAppProps) {
         planetsRef.current = meshList;
         meshList.forEach((mesh, num) => mesh.userData.setDetail(num === activeMesh));
 
-        // only the starting sector is fetched during boot
-        await meshList[activeMesh].userData.ensureLoaded();
+        // Prepare desktop destinations before interaction so a first visit
+        // never has to decode geometry or upload a 4K map during the flight.
+        const device = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+        const constrained = device.connection?.saveData || (device.deviceMemory ?? 8) <= 4 ||
+          (device.maxTouchPoints > 0 && device.hardwareConcurrency <= 6);
+        const preload = constrained ? [meshList[activeMesh]] : meshList;
+        await Promise.all(preload.map(body => body.userData.ensureLoaded()));
         setLoadingProgress(LoadingObject[3]);
         setLoadingProgress(LoadingObject[4]);
 
@@ -223,11 +212,26 @@ export default function SpaceShipShowcase(props: IAppProps) {
           0xffffff,
           LightingObject?.objectIntensity || 0
         );
+        light.castShadow = true;
+        light.shadow.mapSize.set(1536, 1536);
+        light.shadow.bias = -0.00025;
+        const shadowCamera = light.shadow.camera;
         scene.add(light, light.target);
         const updateLight = () => {
           const { from, to } = starsRef.current;
-          light.position.copy(rig.progress < 0.5 ? from : to);
+          // Keep the sun direction, with a tight shadow volume around the
+          // inspected assembly. The distant star itself is thousands of units away.
+          const r = rig.focusRadius * 1.15;
           light.target.position.copy(rig.lookTarget);
+          light.position.copy(rig.progress < 0.5 ? from : to)
+            .sub(rig.lookTarget).setLength(r * 3).add(rig.lookTarget);
+          if (shadowCamera.right !== r) {
+            shadowCamera.left = shadowCamera.bottom = -r;
+            shadowCamera.right = shadowCamera.top = r;
+            shadowCamera.far = r * 6;
+            light.shadow.normalBias = 0.0015 * r;
+            shadowCamera.updateProjectionMatrix();
+          }
         };
         // faint steel fill so the night side keeps its silhouette
         scene.add(new THREE.AmbientLight(COLOR.steel, 0.12));
@@ -240,6 +244,20 @@ export default function SpaceShipShowcase(props: IAppProps) {
           height,
           // the chart rides last so planet indices still match sectors
           mesh: [...meshList, starChart],
+          prepare: async renderer => {
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.12;
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            updateLight();
+            const lightFleet = fleetLighting(renderer);
+            lightFleet(scene);
+            prepare = async group => {
+              lightFleet(group);
+              await preparePlanet(group, renderer, camera, scene);
+            };
+            await warmScene(scene, camera, renderer);
+          },
           showPerformance: false,
           RotateControls: false,
           axisHelper: false,
@@ -250,7 +268,6 @@ export default function SpaceShipShowcase(props: IAppProps) {
             updateLight();
           },
         });
-        prepare = (group) => preparePlanet(group, renderInstance.renderer, camera, scene);
         setLoadingProgress(LoadingObject[6]);
 
         window.addEventListener("resize", () => {
@@ -264,17 +281,11 @@ export default function SpaceShipShowcase(props: IAppProps) {
             return;
           }
           const { x, y } = convertMouseCoordinate(event);
-          rig.mouse = { x, y };
-          setMouseMoveCoordinate({ x, y });
+          mouse.current.x = x;
+          mouse.current.y = y;
+          rig.mouse = mouse.current;
         });
 
-        canvas.addEventListener("mousedown", () => {
-          canvas.classList.add("cursor-none");
-        });
-
-        document.addEventListener("mouseup", () => {
-          canvas.classList.remove("cursor-none");
-        });
         setRenderInstance(renderInstance);
         setLoadingProgress(LoadingObject[7]);
         setIsInited(true);
@@ -283,21 +294,11 @@ export default function SpaceShipShowcase(props: IAppProps) {
   }, [isInited]);
 
   useEffect(() => {
-    if (!isInited) return;
-    // Let Home paint and become interactive before preparing the next destination.
-    const timer = window.setTimeout(() => {
-      void planetsRef.current[1]?.userData.ensureLoaded();
-    }, 500);
-    return () => window.clearTimeout(timer);
-  }, [isInited]);
-
-  useEffect(() => {
     // Prevent the hook from running on page load
     if (!isInited) {
       return;
     }
 
-    const mouseAreaRef = canvasRef.current;
     const currentMesh = renderInstance.mesh[activeMesh as number];
     const layout = layoutRef.current;
     planetsRef.current.forEach((mesh: THREE.Object3D, num: number) =>
@@ -318,35 +319,19 @@ export default function SpaceShipShowcase(props: IAppProps) {
     }
     void currentMesh.userData.ensureLoaded();
 
-    const mouseDragEventHandler = async (event: MouseEvent) => {
-      if (event.buttons === 1) {
-        (window as any).lastMouseX = event.clientX;
-        await new Promise<void>((resolve) => {
-          setTimeout(() => {
-            resolve();
-          }, 100);
-        });
-        const diff = calculateMeshRotation(event);
-        if (diff) {
-          currentMesh.rotation.y += diff;
-        }
-      }
-    };
-
-    mouseAreaRef?.addEventListener("mousemove", mouseDragEventHandler);
-
-    // a click (not a drag) on or near a site focuses it; empty space clears focus
-    let downAt = { x: 0, y: 0 };
-    const onPointerDown = (event: MouseEvent) => {
-      downAt = { x: event.clientX, y: event.clientY };
-    };
-    const onClick = (event: MouseEvent) => {
-      if (Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y) > 5) return;
-      setFocusedId(
-        pickStation(currentMesh.userData.stations, renderInstance.camera, event.clientX, event.clientY)
-      );
-    };
     const surface = renderInstance.renderer.domElement as HTMLCanvasElement;
+    const rig = rigRef.current!;
+    const unbind = bindInspection(surface, rig, currentMesh, (x, y) => {
+      const hit = pickStationInstance(currentMesh.userData.stations, renderInstance.camera, x, y);
+      if (rig.inspecting) {
+        if (!hit) setFocusedId(null);
+        return;
+      }
+      if (hit) {
+        hit.entry.target = hit.object;
+        setFocusedId(hit.entry.data.id);
+      }
+    });
     let hovered: string | null = null;
     let pointer: { x: number; y: number } | null = null;
     let hoverFrame = 0;
@@ -356,7 +341,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
       surface.style.cursor = "";
     };
     const updateHover = () => {
-      if (!pointer) return;
+      if (!pointer || rig.inspecting) { stopHover(); return; }
       const id = pickStation(currentMesh.userData.stations, renderInstance.camera, pointer.x, pointer.y);
       if (id !== hovered) {
         clearHover();
@@ -374,7 +359,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
       clearHover();
     };
     const onHoverMove = (event: PointerEvent) => {
-      if (event.buttons || event.pointerType === "touch") { stopHover(); return; }
+      if (rig.inspecting || event.buttons || event.pointerType === "touch") { stopHover(); return; }
       const wasTracking = pointer !== null;
       pointer = { x: event.clientX, y: event.clientY };
       if (!wasTracking) hoverFrame = requestAnimationFrame(updateHover);
@@ -383,34 +368,35 @@ export default function SpaceShipShowcase(props: IAppProps) {
     surface.addEventListener("pointerleave", stopHover);
     surface.addEventListener("pointerdown", stopHover);
     window.addEventListener("blur", stopHover);
-    mouseAreaRef?.addEventListener("mousedown", onPointerDown);
-    mouseAreaRef?.addEventListener("click", onClick);
-
     return () => {
       stopHover();
       surface.removeEventListener("pointermove", onHoverMove);
       surface.removeEventListener("pointerleave", stopHover);
       surface.removeEventListener("pointerdown", stopHover);
       window.removeEventListener("blur", stopHover);
-      mouseAreaRef?.removeEventListener("mousedown", onPointerDown);
-      mouseAreaRef?.removeEventListener("click", onClick);
-      mouseAreaRef?.removeEventListener("mousemove", mouseDragEventHandler);
-      (window as any).lastMouseX = null;
+      unbind();
     };
   }, [activeMesh, isInited]);
 
-  // site focus: camera framing, turntable spin, label dimming
-  useEffect(() => {
+  React.useLayoutEffect(() => {
+    if (isInited) updateFramingInsets();
+  }, [expanded, focusedId, activeMesh, isInited]);
+
+  // Site focus and camera framing
+  React.useLayoutEffect(() => {
     if (!isInited) return;
-    updateFramingInsets();
+    if (!focusedId) setExpanded(false);
     const group = renderInstance.mesh[activeMesh];
-    if (rigRef.current) rigRef.current.overviewRadius = group.userData.radius * 1.15;
+    if (rigRef.current) rigRef.current.planetRadius = group.userData.radius;
     const entry: StationEntry | undefined = focusedId
       ? group.userData.stations.get(focusedId)
       : undefined;
     group.userData.setFocus(entry ? focusedId : null);
     rigRef.current?.setFocus(
-      entry ? { object: entry.objects[0], radius: entry.radius, planet: group } : null
+      entry ? {
+        object: entry.target, radius: entry.radius, halfSize: entry.halfSize,
+        surface: entry.data.kind === "surface",
+      } : null
     );
     document.querySelector(".label-layer")?.classList.toggle("is-focusing", !!entry);
     return () => group.userData.setFocus(null);
@@ -476,7 +462,8 @@ export default function SpaceShipShowcase(props: IAppProps) {
       {isInited && isBooting && <PowerUp />}
       {isInited && (
         <HudFrame
-          coordinate={mouseMoveCoordinate}
+          coordinate={mouse.current}
+          inspecting={!!focusedEntry}
           sector={`${activePlanet?.hud?.sector} · ${activePlanet?.hud?.code}`}
           assetCount={stationEntries.length}
         />
@@ -505,10 +492,21 @@ export default function SpaceShipShowcase(props: IAppProps) {
               hidden={!!focusedEntry}
               bootDelay={isBooting ? OP_WINDOW_BOOT_MS : 0}
             />
+            {focusedEntry && (
+              <div className={`inspection-tools hud-data ${expanded ? "is-expanded" : ""}`} role="group" aria-label="Model view">
+                <button type="button" aria-label="Zoom out" onClick={() => rigRef.current?.zoomBy(0.8)}>−</button>
+                <button type="button" onClick={() => rigRef.current?.resetView()}>RESET VIEW</button>
+                <button type="button" aria-label="Zoom in" onClick={() => rigRef.current?.zoomBy(1.25)}>+</button>
+                <button type="button" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
+                  {expanded ? "SHOW INFO" : "HIDE INFO"}
+                </button>
+                {expanded && <button type="button" aria-label="Exit inspection" onClick={() => setFocusedId(null)}>×</button>}
+              </div>
+            )}
             <BriefingPanel
               activePlanet={activeMesh}
               entries={stationEntries}
-              focused={focusedEntry}
+              focused={expanded ? null : focusedEntry}
               onSelect={setFocusedId}
               onClose={() => setFocusedId(null)}
             />

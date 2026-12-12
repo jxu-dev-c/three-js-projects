@@ -52,29 +52,6 @@ export const STATION_SELECT_EVENT = "station-select";
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-// At map scale even a short platform spans a visible arc. Grade a flat
-// footprint into the underlying sphere, blending back to untouched terrain.
-function gradeSite(surface: Surface, normal: THREE.Vector3, halfSize: THREE.Vector3) {
-  if (!(surface.mesh instanceof THREE.Mesh)) return;
-  const geometry = surface.mesh.geometry;
-  const vertices = geometry.attributes.position;
-  const footprint = Math.hypot(halfSize.x, halfSize.z);
-  const v = new THREE.Vector3();
-  for (let i = 0; i < vertices.count; i++) {
-    v.fromBufferAttribute(vertices, i);
-    const height = v.dot(normal);
-    if (height < 0) continue;
-    const lateral = Math.sqrt(Math.max(0, v.lengthSq() - height * height));
-    const weight = 1 - THREE.MathUtils.smoothstep(lateral / footprint, 1.08, 1.6);
-    v.addScaledVector(normal, weight * (surface.radius - height));
-    vertices.setXYZ(i, v.x, v.y, v.z);
-  }
-  vertices.needsUpdate = true;
-  geometry.computeVertexNormals();
-  geometry.computeBoundingSphere();
-  surface.mesh.receiveShadow = true;
-}
-
 export async function buildStations(
   planet: THREE.Group,
   surfaces: Record<string, Surface>,
@@ -93,9 +70,9 @@ export async function buildStations(
   planet.add(stationsRoot);
 
   for (const station of data) {
-    const accent = station.kind === "surface";
+    const surface = station.kind === "surface" ? surfaces[station.on ?? "planet"] : undefined;
     const objects: THREE.Object3D[] = [];
-    const { root, lift, halfSize } = await stationPrototype(station.id, accent, station.scale);
+    const { root, lift, halfSize } = await stationPrototype(station.id, surface?.radius, station.scale);
     const radius = halfSize.length();
     const make = () => {
       const object = objects.length ? root.clone() : root;
@@ -104,12 +81,10 @@ export async function buildStations(
       return object;
     };
 
-    if (station.kind === "surface") {
-      const surface = surfaces[station.on ?? "planet"];
+    if (surface) {
       const obj = make();
       obj.position.copy(latLonToVec3(station.lat ?? 0, station.lon ?? 0, surface.radius + lift));
       const normal = obj.position.clone().normalize();
-      gradeSite(surface, normal, halfSize);
       obj.quaternion.setFromUnitVectors(UP, normal);
       surface.mesh.add(obj);
     } else {
@@ -150,8 +125,8 @@ export async function buildStations(
       id: station.id,
       name: station.name,
       sub: `${station.id} · ${station.readout.alt} · ${station.readout.status}`,
-      height: station.pinHeight ?? (accent ? 9 : 6),
-      accent,
+      height: station.pinHeight ?? (surface ? 9 : 6),
+      accent: !!surface,
     });
     stationsRoot.add(pin.group);
 

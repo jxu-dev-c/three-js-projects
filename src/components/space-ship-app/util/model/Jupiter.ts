@@ -63,6 +63,7 @@ export const JupiterPlanet = async (
     nightFill: 0.2,
   });
   const europa = new THREE.Mesh(new THREE.SphereGeometry(EUROPA.radius, 128, 96), europaMaterial);
+  europa.receiveShadow = true;
   const europaRoll = new THREE.Group();
   europaRoll.rotation.z = EUROPA.roll * DEG;
   const europaIncl = new THREE.Group();

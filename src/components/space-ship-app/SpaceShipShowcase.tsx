@@ -29,6 +29,7 @@ import {
   transitDuration,
 } from "./util/tactical/systemMap";
 import { fleetLighting, preparePlanet, warmScene } from "./util/tactical/preparation";
+import { updateSunlight } from "./util/tactical/sunlight";
 import { createLazyPlanet, PLANET_LOADED_EVENT } from "./util/tactical/lazyPlanet";
 import { createStarChart } from "./util/tactical/starChart";
 
@@ -163,6 +164,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
         const layout = layoutRef.current;
         const start = layout[activeMesh];
         const rig = new CameraRig(camera, start.cameraPosition, start.position);
+        rig.planetRadius = start.radius;
         rigRef.current = rig;
         updateFramingInsets();
         setLoadingProgress(LoadingObject[2]);
@@ -213,31 +215,16 @@ export default function SpaceShipShowcase(props: IAppProps) {
         markersRef.current = createSystemMarkers(scene, layout);
         markersRef.current.setActive(activeMesh);
 
-        // sunlight aims from the current star at whatever the camera is looking at
         const light = new THREE.DirectionalLight(
           0xffffff,
           LightingObject?.objectIntensity || 0
         );
         light.castShadow = true;
         light.shadow.mapSize.set(1536, 1536);
-        light.shadow.bias = -0.00025;
-        const shadowCamera = light.shadow.camera;
         scene.add(light, light.target);
         const updateLight = () => {
           const { from, to } = starsRef.current;
-          // Keep the sun direction, with a tight shadow volume around the
-          // inspected assembly. The distant star itself is thousands of units away.
-          const r = rig.focusRadius * 1.15;
-          light.target.position.copy(rig.lookTarget);
-          light.position.copy(rig.progress < 0.5 ? from : to)
-            .sub(rig.lookTarget).setLength(r * 3).add(rig.lookTarget);
-          if (shadowCamera.right !== r) {
-            shadowCamera.left = shadowCamera.bottom = -r;
-            shadowCamera.right = shadowCamera.top = r;
-            shadowCamera.far = r * 6;
-            light.shadow.normalBias = 0.0015 * r;
-            shadowCamera.updateProjectionMatrix();
-          }
+          updateSunlight(light, rig.progress < 0.5 ? from : to, rig);
         };
         // faint steel fill so the night side keeps its silhouette
         scene.add(new THREE.AmbientLight(COLOR.steel, 0.12));

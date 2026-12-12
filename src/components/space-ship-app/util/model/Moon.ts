@@ -5,7 +5,8 @@ import MoonMetalRoughness from "../../../../asset/moon/moon_metallicRoughness.jp
 
 import { loadTexture } from "../texture/loadTexture";
 import { applyTacticalSurface } from "../tactical/tacticalSurface";
-import { createAtmosphere, createOrbitalPlane } from "../tactical/hudShell";
+import { createSurfaceAtmosphere } from "../tactical/atmosphere";
+import { createOrbitalPlane } from "../tactical/hudShell";
 import { rigPlanet } from "../tactical/planet";
 import { StationData } from "../tactical/stations";
 
@@ -23,6 +24,10 @@ export const Moon = async (
 
   const material = new THREE.MeshStandardMaterial({
     map: moonColor,
+    // Keep crater detail in cast shadows with part of the existing night fill.
+    emissiveMap: moonColor,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.06,
     normalMap: moonNormal,
     normalScale: new THREE.Vector2(0.5, 0.5),
     roughnessMap: moonRoughness,
@@ -37,13 +42,14 @@ export const Moon = async (
     lineIntensity: 0.075,
     gridIntensity: 0.14,
     scanIntensity: 0.12,
-    nightFill: 0.12,
+    nightFill: 0.06,
   });
   const surface = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 192, 128), material);
+  surface.receiveShadow = true;
 
   group.add(
     surface,
-    createAtmosphere(RADIUS * 1.25, { opacity: 0.22 }),
+    createSurfaceAtmosphere(RADIUS, { opacity: 0.22 }),
     createOrbitalPlane(RADIUS)
   );
   group.position.set(Px, Py, Pz);

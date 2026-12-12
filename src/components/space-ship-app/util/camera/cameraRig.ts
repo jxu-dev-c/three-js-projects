@@ -8,7 +8,8 @@ import * as THREE from "three";
 export interface FocusTarget {
   object: THREE.Object3D;
   radius: number;
-  planet: THREE.Object3D;
+  halfSize: THREE.Vector3;
+  surface: boolean;
 }
 
 export interface Insets {
@@ -18,6 +19,7 @@ export interface Insets {
   left: number;
 }
 
+const IDENTITY = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
@@ -30,10 +32,17 @@ interface Travel {
   duration: number;
 }
 const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
-// share of the free region's smaller side that the subject's radius spans
-const FOCUS_FILL = 0.4;
-// phones leave only a short strip above the sheet, so the model fills more of it
-const FOCUS_FILL_COMPACT = 0.52;
+// Oblique views of the +Z elevation. Look further down on flat assemblies.
+function initialPitch(object: THREE.Object3D) {
+  switch (object.name) {
+    case "STN-02":
+    case "LNA-01":
+    case "LNA-02": return 0.66;
+    case "STN-01": return 0.55;
+    default: return 0.38;
+  }
+}
+
 const OVERVIEW_FILL = 0.42;
 
 export class CameraRig {
@@ -42,7 +51,7 @@ export class CameraRig {
   baseTarget: THREE.Vector3;
   mouse = { x: 0, y: 0 };
   // planet radius to keep in frame on the overview (narrow screens back off)
-  overviewRadius = 0;
+  planetRadius = 0;
   insets: { overview: Insets; focus: Insets } = { overview: NO_INSETS, focus: NO_INSETS };
 
   private focus: FocusTarget | null = null;
@@ -58,9 +67,19 @@ export class CameraRig {
   private shift = new THREE.Vector2();
   private goalShift = new THREE.Vector2();
   private site = new THREE.Vector3();
-  private planetCenter = new THREE.Vector3();
-  private outward = new THREE.Vector3();
-  private toCamera = new THREE.Vector3();
+  private frame = new THREE.Quaternion();
+  private view = new THREE.Quaternion();
+  private angles = new THREE.Euler(0, 0, 0, "YXZ");
+  private corner = new THREE.Vector3();
+  private direction = new THREE.Vector3();
+  private destination = new THREE.Vector3();
+  private arc = new THREE.Quaternion();
+  private goalUp = new THREE.Vector3();
+  private yaw = 0;
+  private pitch = 0;
+  private magnification = 1;
+  private pan = new THREE.Vector2();
+  private settling = false;
   private parallax = new THREE.Vector3();
   private baseDirection = new THREE.Vector3();
   private clock = new THREE.Clock();
@@ -103,7 +122,79 @@ export class CameraRig {
   }
 
   setFocus(focus: FocusTarget | null) {
+    if (this.focus === focus) return;
     this.focus = focus;
+    this.settling = true;
+    this.resetView();
+  }
+
+  get focusRadius() {
+    return this.focus?.radius ?? 1;
+  }
+
+  get inspecting() {
+    return this.focus !== null;
+  }
+
+  resetView() {
+    this.magnification = 1;
+    this.pan.set(0, 0);
+    this.yaw = 0.54;
+    this.pitch = this.focus ? initialPitch(this.focus.object) : 0;
+  }
+
+  orbit(dx: number, dy: number) {
+    this.yaw -= dx * 0.007;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.007, this.focus?.surface ? 0.08 : -1.48, 1.48);
+  }
+
+  zoomBy(factor: number) {
+    const previous = this.magnification;
+    this.magnification = THREE.MathUtils.clamp(previous * factor, 0.55, 5);
+    this.pan.multiplyScalar(this.magnification / previous);
+    if (this.magnification <= 1) this.pan.set(0, 0);
+  }
+
+  panBy(dx: number, dy: number) {
+    this.pan.x -= dx;
+    this.pan.y -= dy;
+    const limit = Math.max(this.magnification - 1, 0) * 0.5;
+    this.pan.x = THREE.MathUtils.clamp(this.pan.x, -innerWidth * limit, innerWidth * limit);
+    this.pan.y = THREE.MathUtils.clamp(this.pan.y, -innerHeight * limit, innerHeight * limit);
+  }
+
+  // Project the eight corners of the complete assembly, including the docked
+  // craft. Optical zoom keeps the camera outside the hull even at 5x.
+  private focusPose({ object, radius, halfSize, surface }: FocusTarget) {
+    const insets = this.insets.focus;
+    const width = Math.max(80, innerWidth - insets.left - insets.right);
+    const height = Math.max(80, innerHeight - insets.top - insets.bottom);
+    object.getWorldPosition(this.site);
+    object.getWorldQuaternion(this.frame);
+    const distance = radius * 3.6;
+    this.view.setFromEuler(this.angles.set(-initialPitch(object), 0.54, 0, "YXZ")).invert();
+    let extent = 0;
+    for (let i = 0; i < 8; i++) {
+      const v = this.corner.set(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1)
+        .multiply(halfSize).applyQuaternion(this.view);
+      extent = Math.max(extent, Math.max(Math.abs(v.x) / width, Math.abs(v.y) / height) / (distance - v.z));
+    }
+    this.view.setFromEuler(this.angles.set(-this.pitch, this.yaw, 0, "YXZ")).premultiply(this.frame);
+    this.goalUp.copy(UP).applyQuaternion(this.view);
+    // On the inward side of a low orbit, shorten the camera boom to
+    // stay above the planet. Compensate optically for the closer viewpoint.
+    this.direction.set(0, 0, 1).applyQuaternion(this.view);
+    const radial = this.destination.subVectors(this.site, this.baseTarget);
+    const along = -radial.dot(this.direction);
+    const discriminant = along * along - radial.lengthSq() + (this.planetRadius + 1) ** 2;
+    const range = !surface && along > 0 && discriminant >= 0
+      ? THREE.MathUtils.clamp(along - Math.sqrt(discriminant), radius * 1.2, distance) : distance;
+    this.goalPosition.copy(this.site).addScaledVector(this.direction, range);
+    this.goalTarget.copy(this.site);
+    this.regionShift(insets, this.goalShift).add(this.pan);
+    // A spinning octagon leaves the corners of its bounding box empty.
+    const fill = object.name === "STN-02" ? 1.22 : 0.92;
+    return fill * (range / distance) * this.magnification * Math.tan(THREE.MathUtils.degToRad(this.baseFov / 2)) / (innerHeight * extent);
   }
 
   setInsets(insets: { overview: Insets; focus: Insets }) {
@@ -128,33 +219,17 @@ export class CameraRig {
   update() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
 
+    let zoom = 1;
+    this.goalUp.copy(UP);
     if (this.focus) {
-      const { object, radius, planet } = this.focus;
-      object.getWorldPosition(this.site);
-      planet.getWorldPosition(this.planetCenter);
-      const fill = window.innerWidth < 992 ? FOCUS_FILL_COMPACT : FOCUS_FILL;
-      const distance = this.fitDistance(radius, this.insets.focus, fill);
-
-      // approach from outside the orbit, biased toward the overview camera
-      this.outward.copy(this.site).sub(this.planetCenter).normalize();
-      this.toCamera.copy(this.basePosition).sub(this.site).normalize();
-      this.goalPosition
-        .copy(this.outward)
-        .multiplyScalar(0.55)
-        .addScaledVector(this.toCamera, 0.45)
-        .addScaledVector(UP, 0.18)
-        .normalize()
-        .multiplyScalar(distance)
-        .add(this.site);
-      this.goalTarget.copy(this.site);
-      this.regionShift(this.insets.focus, this.goalShift);
+      zoom = this.focusPose(this.focus);
     } else {
       // keep the authored overview, backing off only when the planet would not fit
       this.baseDirection.copy(this.basePosition).sub(this.baseTarget);
       const distance = Math.max(
         this.baseDirection.length(),
-        this.overviewRadius
-          ? this.fitDistance(this.overviewRadius, this.insets.overview, OVERVIEW_FILL)
+        this.planetRadius
+          ? this.fitDistance(this.planetRadius * 1.15, this.insets.overview, OVERVIEW_FILL)
           : 0
       );
       this.goalPosition
@@ -166,7 +241,9 @@ export class CameraRig {
       this.regionShift(this.insets.overview, this.goalShift);
     }
 
-    const k = 1 - Math.exp(-dt * (this.focus ? 2.6 : 3.5));
+    const k = 1 - Math.exp(-dt * (this.settling ? 4.8 : this.focus ? 18 : 3.5));
+    this.camera.zoom = THREE.MathUtils.lerp(this.camera.zoom, zoom, k);
+    this.camera.up.lerp(this.goalUp, k).normalize();
     this.shift.lerp(this.goalShift, k);
 
     if (this.travel) {
@@ -204,7 +281,17 @@ export class CameraRig {
         this.camera.fov = this.baseFov;
       }
     } else {
-      this.position.lerp(this.goalPosition, k);
+      if (this.settling) {
+        // Follow the curvature of the planet when switching to a far-side site.
+        const from = this.direction.subVectors(this.position, this.baseTarget);
+        const to = this.destination.subVectors(this.goalPosition, this.baseTarget);
+        const r = THREE.MathUtils.lerp(from.length(), to.length(), k);
+        this.arc.setFromUnitVectors(from.normalize(), to.normalize()).slerp(IDENTITY, 1 - k);
+        this.position.copy(from).applyQuaternion(this.arc).multiplyScalar(r).add(this.baseTarget);
+        if (this.position.distanceTo(this.goalPosition) < (this.focus?.radius ?? 10) * 0.08) this.settling = false;
+      } else {
+        this.position.lerp(this.goalPosition, k);
+      }
       this.target.lerp(this.goalTarget, k);
     }
 

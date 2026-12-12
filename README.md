@@ -14,13 +14,21 @@ TODO: Texture Streaming Optimization
 TODO: Seamless Animation
 TODO: Copy Updates
 
+## Cosmodyn fleet
+
+The 11 textured models and their shared loader live in [space_object_assets/web](space_object_assets/web/). Webpack emits both Meshopt levels and their shared textures into `dist/fleet`. The shipyard includes the transport hull and the transfer hub includes a docked shuttle.
+
+Click a site or its label to inspect it. Drag to orbit, scroll or pinch to zoom, and use Shift-drag, right-drag or a two-finger gesture to pan while zoomed in. **Hide Info** expands the viewport. **Reset View** restores the initial camera. Press Escape to return to the map.
+
+After `npm run build`, run `python3 scripts/benchmark-fleet.py` with Python Playwright and Chrome installed. Keep the Chrome window visible on a high-refresh display. The script serves build files from disk through Playwright and samples animation frame intervals after loading. It reports average FPS, 95th percentile and longest frame times, and the number of frames over 20 ms.
+
 ## Available Scripts
 
 In the project directory, you can run:
 
 ### `npm run dev`
 
-Runs the app in the development mode.\
+Runs the app in development mode. Use `npm start` for the same webpack configuration on port 3000.
 
 ### `npm run build`
 

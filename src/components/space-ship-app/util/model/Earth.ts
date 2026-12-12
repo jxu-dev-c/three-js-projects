@@ -47,7 +47,9 @@ export const Earth = async (
     maskThreshold: [0.68, 0.78],
     maskTexel: [0.0005, 0.001],
     grade: 0.75,
-    lineIntensity: 0.5,
+    nightFill: 0.13,
+    lineIntensity: 0.095,
+    scanIntensity: 0.14,
     nightEmissiveOnly: true,
     oceanRoughnessFloor: 0.8,
   });

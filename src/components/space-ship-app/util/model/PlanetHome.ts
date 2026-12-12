@@ -45,7 +45,9 @@ export const HomePlanet = async (
     maskThreshold: [0.35, 0.55],
     maskTexel: [0.0007, 0.0011],
     grade: 0.7,
-    lineIntensity: 0.5,
+    nightFill: 0.16,
+    lineIntensity: 0.075,
+    scanIntensity: 0.14,
     oceanRoughnessFloor: 0.8,
   });
   const surface = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 96, 96), material);

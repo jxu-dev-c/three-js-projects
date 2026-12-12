@@ -35,32 +35,42 @@ export async function rigPlanet({
 }: PlanetRig) {
   surface.name = "surface";
   if (clouds) clouds.name = "clouds";
-  const { registry, update: updateStations, setFocus } = await buildStations(
+  const { registry, update: updateStations, setFocus, setDetail: showStations } = await buildStations(
     group,
     { planet: { mesh: surface, radius }, ...extraSurfaces },
     stations
   );
 
+  const plane = group.getObjectByName("orbital-plane");
+  let inspecting = false;
+  let detailed = false;
   const update: PlanetUpdate = (dt, elapsed, camera) => {
-    surface.rotation.y += surfaceSpeed * dt;
+    if (!inspecting) surface.rotation.y += surfaceSpeed * dt;
     if (clouds) clouds.rotation.y += cloudSpeed * dt;
     uniforms.forEach((u) => (u.uTime.value = elapsed));
-    extraUpdate?.(dt, elapsed, camera);
+    if (!inspecting) extraUpdate?.(dt, elapsed, camera);
     updateStations(dt, camera);
   };
 
   // distant (inactive) planets drop their site markers, labels and grid
   const setDetail = (on: boolean) => {
+    detailed = on;
+    showStations(on);
     group.traverse((child) => {
       if (child instanceof CSS2DObject) child.visible = on;
-      if (child.name === "stations" || child.name === "orbital-plane") child.visible = on;
+      if (child.name === "orbital-plane") child.visible = on;
     });
   };
 
   group.userData.update = update;
   group.userData.setDetail = setDetail;
   group.userData.stations = registry;
-  group.userData.setFocus = setFocus;
+  group.userData.setFocus = (id: string | null) => {
+    inspecting = !!id;
+    setFocus(id);
+    if (plane) plane.visible = detailed && !id;
+    uniforms.forEach(u => (u.uHighlight.value = id ? -0.9 : 0));
+  };
   group.userData.radius = radius;
   return group;
 }

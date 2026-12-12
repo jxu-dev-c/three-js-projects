@@ -15,6 +15,7 @@ export const initThree = async ({
   width,
   height,
   mesh,
+  prepare,
   showPerformance = false,
   RotateControls = false,
   animation,
@@ -29,13 +30,14 @@ export const initThree = async ({
   height: number;
   mesh: THREE.Object3D[];
   axisHelper?: boolean;
+  prepare?: (renderer: THREE.WebGLRenderer) => Promise<void>;
   showPerformance?: boolean;
   RotateControls?: boolean;
   animation?: () => void;
   bloom?: boolean;
   labels?: boolean;
 }) => {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: !bloom, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(width, height);
   mesh.forEach((mesh) => scene.add(mesh));
@@ -44,15 +46,18 @@ export const initThree = async ({
   }
   const stats = new Stats();
   stats.showPanel(0); // 0: fps, 1: ms, 2: mb, 3+: custom
+  await prepare?.(renderer);
   canvas.appendChild(renderer.domElement);
 
   let composer: EffectComposer | null = null;
+  let glow: UnrealBloomPass | undefined;
   if (bloom) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(
-      new UnrealBloomPass(new THREE.Vector2(width, height), 0.55, 0.35, 0.95)
-    );
+    glow = new UnrealBloomPass(new THREE.Vector2(width, height), 0.38, 0.32, 1.05);
+    composer.addPass(glow);
+    // Keep the sharp image at native resolution. Bloom only needs CSS resolution.
+    glow.setSize(width, height);
     composer.addPass(new OutputPass());
   }
 
@@ -75,14 +80,13 @@ export const initThree = async ({
     const dt = Math.min(clock.getDelta(), 0.1);
     const elapsed = clock.elapsedTime;
     TWEEN.update();
+    animation?.();
+    camera.updateMatrixWorld();
     // per-object hooks (planet spin, station orbits, shader clocks)
     mesh.forEach((object) => {
       if (object.visible) object.userData.update?.(dt, elapsed, camera);
     });
-    if (animation) {
-      animation();
-    }
-    stats.update();
+    if (showPerformance) stats.update();
     if (RotateControls && controls) {
       controls.update();
     }
@@ -97,12 +101,21 @@ export const initThree = async ({
     canvas.appendChild(stats.dom);
   }
 
+  let resizeTimer: number;
   const resize = (w: number, h: number) => {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
-    composer?.setSize(w, h);
     labelRenderer?.setSize(w, h);
+    // Follow the window immediately, but reallocate the HDR buffers only
+    // once at the end of a continuous resize.
+    renderer.domElement.style.width = `${w}px`;
+    renderer.domElement.style.height = `${h}px`;
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      renderer.setSize(w, h);
+      composer?.setSize(w, h);
+      glow?.setSize(w, h);
+    }, 120);
   };
 
   animate();

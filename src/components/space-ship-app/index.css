@@ -83,6 +83,41 @@ body {
   left: 0;
   z-index: 1 !important;
 }
+.canvas canvas {
+  touch-action: none;
+  cursor: grab;
+}
+.canvas canvas:active { cursor: grabbing; }
+.label-layer.is-focusing { visibility: hidden; }
+.inspection-tools {
+  position: fixed;
+  bottom: 60px;
+  left: var(--inspection-cx);
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  pointer-events: auto;
+  color: var(--c-ice);
+  background: rgba(6, 8, 10, 0.72);
+  border: 1px solid rgba(var(--rgb-ice), 0.24);
+}
+.inspection-tools button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  min-width: 38px;
+  min-height: 36px;
+  letter-spacing: inherit;
+}
+.inspection-tools button[aria-label] { font-size: 18px; }
+.inspection-tools.is-expanded { left: 50%; bottom: clamp(20px, 6vh, 60px); }
+.inspection-tools button:hover { color: var(--c-accent); }
+@media (max-width: 991.98px) {
+  .inspection-tools { left: 50%; bottom: calc(52vh + 12px); gap: 0; }
+}
 .label-layer {
   position: absolute;
   top: 0;
@@ -614,7 +649,7 @@ body {
   pointer-events: none;
   /* eased stops: a linear ramp shows a visible ring where the slope changes */
   background: radial-gradient(
-    ellipse 640px 620px at var(--briefing-cx, 75%) var(--briefing-cy, 50%),
+    ellipse min(42vw, 560px) 620px at var(--briefing-cx, 75%) var(--briefing-cy, 50%),
     rgba(6, 8, 10, 0.92) 0%,
     rgba(6, 8, 10, 0.86) 35%,
     rgba(6, 8, 10, 0.7) 55%,
@@ -673,7 +708,8 @@ body {
     drop-shadow(-1px 0 0 rgba(220, 110, 90, 0.14))
     drop-shadow(1px 0 0 rgba(110, 190, 220, 0.14));
   font-family: var(--f-display);
-  font-size: var(--t-display);
+  font-size: clamp(26px, 2.6vw, 37px);
+  overflow-wrap: anywhere;
   font-weight: 700;
   line-height: 1.05;
   letter-spacing: 0.06em;
@@ -922,6 +958,7 @@ body {
   z-index: 4;
   pointer-events: none;
 }
+.three-section:has(.inspection-tools) .hud-frame__scanlines { opacity: 0.26; }
 .hud-frame__scanlines {
   position: absolute;
   inset: 0;

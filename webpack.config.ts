@@ -34,6 +34,13 @@ module.exports = {
         use: ["@svgr/webpack"],
       },
       {
+        test: /\.(gltf|bin|jpg|png)$/,
+        include: path.resolve(__dirname, "space_object_assets/web"),
+        type: "asset/resource",
+        generator: { filename: "fleet/[name].[contenthash:8][ext]" },
+      },
+      {
+        exclude: path.resolve(__dirname, "space_object_assets/web"),
         test: /\.(png|jp(e*)g|gif)$/,
         use: ["file-loader"],
       },

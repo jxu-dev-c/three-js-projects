@@ -879,6 +879,11 @@ body {
   color: var(--c-accent);
   text-shadow: var(--glow-accent);
 }
+/* Keep the ship's readout legible as it crosses the sunlit cloud deck. */
+.hud-pin[data-station-id="PRX-01"] {
+  background-color: rgba(6, 8, 10, 0.68);
+  box-shadow: 0 0 10px 5px rgba(6, 8, 10, 0.68);
+}
 
 .hud-bearing {
   font-family: var(--f-mono);

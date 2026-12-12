@@ -97,11 +97,13 @@ export default function SpaceShipShowcase(props: IAppProps) {
   // Reserve the right column on desktop and the bottom sheet on mobile.
   const MOBILE_BREAKPOINT = 992;
   const FOCUS_BOTTOM = 76;
-  function updateFramingInsets() {
+  function updateFramingInsets(sector = activeMesh) {
     const rig = rigRef.current;
     if (!rig) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const home = sector === 0;
+    rig.overviewZoom = home ? (w < MOBILE_BREAKPOINT ? 1.13 : 1.25) : 1;
     const header = document.querySelector(".hud-header")?.getBoundingClientRect().bottom ?? 100;
     const full = document.querySelector(".inspection-tools.is-expanded");
     if (w < MOBILE_BREAKPOINT) {
@@ -115,8 +117,12 @@ export default function SpaceShipShowcase(props: IAppProps) {
       const panelWidth = Math.min(460, w - 80);
       const panelLeft = w - panelWidth - 32;
       const centerY = header + regionHeight / 2;
+      // Leave space for the Home readout on the left and the low end of the rings.
+      const verticalMargin = (header + 60) / 2;
       rig.setInsets({
-        overview: { top: header, right: 0, bottom: 60, left: 0 },
+        overview: home
+          ? { top: verticalMargin, right: 0, bottom: verticalMargin, left: w * 0.1 }
+          : { top: header, right: 0, bottom: 60, left: 0 },
         focus: { top: header, right: full ? 24 : w - panelLeft + 16, bottom: FOCUS_BOTTOM + 20, left: 24 },
       });
       const root = document.documentElement.style;
@@ -272,7 +278,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
 
         window.addEventListener("resize", () => {
           renderInstance.resize(window.innerWidth, window.innerHeight);
-          updateFramingInsets();
+          updateFramingInsets(previousSectorRef.current ?? activeMesh);
         });
 
         document.addEventListener("mousemove", (event) => {

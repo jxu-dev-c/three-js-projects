@@ -26,6 +26,7 @@ test("fits the off-centre view, magnifies without crossing the hull and resets o
     expect(center.x).toBeCloseTo((insets.left - insets.right) / innerWidth, 3);
     expect(center.y).toBeCloseTo((insets.bottom - insets.top) / innerHeight, 3);
     const initial = camera.zoom;
+    rig.overviewZoom = 1.25;
     rig.zoomBy(10);
     settle();
     expect(camera.zoom).toBeCloseTo(initial * 5);
@@ -37,6 +38,9 @@ test("fits the off-centre view, magnifies without crossing the hull and resets o
     settle();
     expect(camera.zoom).toBeCloseTo(initial);
     rig.setFocus(null);
+    settle();
+    expect(camera.zoom).toBeCloseTo(1.25);
+    rig.overviewZoom = 1;
     settle();
     expect(camera.zoom).toBeCloseTo(1);
   } finally {

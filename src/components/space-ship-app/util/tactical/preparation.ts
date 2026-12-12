@@ -1,22 +1,4 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-
-export function fleetLighting(renderer: THREE.WebGLRenderer) {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment(renderer);
-  const reflections = pmrem.fromScene(room, 0.036).texture;
-  room.dispose();
-  pmrem.dispose();
-  return (group: THREE.Object3D) => {
-    group.traverse(object => {
-      if (object instanceof THREE.Mesh && object.material.name === "Cosmodyn") {
-        object.castShadow = object.receiveShadow = true;
-        object.material.envMap = reflections;
-        object.material.envMapIntensity = 0.64;
-      }
-    });
-  };
-}
 
 // Resume after a paint, rather than running every queued job before that paint.
 export const yieldToFrame = () => new Promise<void>((resolve) => {
@@ -34,9 +16,13 @@ export async function preparePlanet(
     const material = (object as THREE.Mesh).material;
     if (!material) return;
     (Array.isArray(material) ? material : [material]).forEach((entry) => {
-      Object.values(entry).forEach((value) => {
+      const collect = (value: unknown) => {
         if (value instanceof THREE.Texture && !value.isRenderTargetTexture) textures.add(value);
-      });
+      };
+      Object.values(entry).forEach(collect);
+      if (entry instanceof THREE.ShaderMaterial) {
+        Object.values(entry.uniforms).forEach(uniform => collect(uniform.value));
+      }
     });
   });
   for (const texture of Array.from(textures)) {

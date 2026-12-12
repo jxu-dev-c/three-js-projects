@@ -1,6 +1,13 @@
 import * as THREE from "three";
 import { loadAssembly } from "./fleet";
 import { COLOR } from "./palette";
+import { flightHardware } from "../model/flightHardware";
+import { attitudeControl } from "../model/attitude";
+import { createDrive, drivePower, satelliteDrives } from "../shaders/drive";
+import { navigationLights } from "../model/navigationLights";
+import { terrain } from "../model/terrain";
+import { lightHull } from "../shaders/fleetLight";
+import type { Surface } from "./stations";
 
 // These are map symbols. Preserve the authored footprint in scene units while
 // keeping every part of an assembly at the same metres-to-map scale.
@@ -75,35 +82,62 @@ function fitSupports(group: THREE.Group, radius: number, center: THREE.Vector3, 
   });
 }
 
-export async function stationPrototype(id: string, surfaceRadius: number | undefined, scale = 1) {
+export async function stationPrototype(id: string, body: Surface, landed: boolean, scale = 1) {
   const [near, far]: THREE.Group[] = await Promise.all([loadAssembly(id, false), loadAssembly(id, true)]);
   near.name = "near";
   far.name = "far";
   const bounds = new THREE.Box3().setFromObject(near);
   const size = bounds.getSize(new THREE.Vector3());
   const units = (spans[id] ?? 5) * scale / size.x;
-  if (surfaceRadius) {
+  if (landed) {
     const center = bounds.getCenter(new THREE.Vector3());
-    for (const group of [near, far]) fitSupports(group, surfaceRadius / units, center, size.y);
+    for (const group of [near, far]) fitSupports(group, body.radius / units, center, size.y);
     bounds.setFromObject(near).getSize(size);
   }
+  // Detail is attached after the framing and support calculations. Keep the
+  // existing inspection bounds and the streamed low models unchanged.
+  const equip = (model: THREE.Object3D, key: string) => {
+    const hardware = flightHardware(key);
+    const lights = navigationLights(key);
+    if (hardware) model.add(hardware);
+    if (lights) model.add(lights);
+  };
+  equip(near, id);
+  if (id === "LNA-02") {
+    const shuttle = near.children.find(child => child.userData.id === "LNA-02A");
+    if (shuttle) equip(shuttle, "LNA-02A");
+  }
+  const drive = id === "PRX-01" ? createDrive() : undefined;
   const offset = bounds.getCenter(new THREE.Vector3()).multiplyScalar(-units);
-  const lift = surfaceRadius ? -offset.y : 0;
+  const lift = landed ? -offset.y : 0;
   for (const group of [near, far]) {
     group.position.copy(offset);
     group.scale.setScalar(units);
     group.traverse((object) => {
       if (object instanceof THREE.Mesh) {
-        const material = object.material as THREE.MeshStandardMaterial;
-        material.emissiveIntensity = 2.2;
-        material.map!.anisotropy = 4;
+        object.castShadow = object.receiveShadow = true;
+        lightHull(object.material, body, id, drive && {
+          frame: group.matrixWorld, power: drive.material.uniforms.power,
+        });
       }
     });
   }
+  if (landed) {
+    near.add(terrain(body.radius / units, bounds.getCenter(new THREE.Vector3()), size.x, id === "JOV-01"));
+  }
   const root = new THREE.Group();
   root.name = id;
-  const point = beacon(!!surfaceRadius);
+  const point = beacon(landed);
   root.add(near, far, point);
+  if (drive) {
+    // The same glow follows both LODs. Keep it outside the bounds used
+    // for selection, camera distance and the directional shadow map.
+    const mount = new THREE.Group();
+    mount.position.copy(offset);
+    mount.scale.setScalar(units);
+    mount.add(drive);
+    root.add(mount);
+  }
   near.visible = point.visible = false;
   const halfSize = size.multiplyScalar(units / 2);
   return { root, lift, halfSize };
@@ -111,12 +145,25 @@ export async function stationPrototype(id: string, surfaceRadius: number | undef
 
 export function animateModel(root: THREE.Group, radius: number) {
   const [near, far, point] = root.children;
+  const drive = root.getObjectByName("main-drive") as ReturnType<typeof createDrive> | undefined;
+  // The shuttle in the hub is docked. Only free-flying vessels pulse.
+  const hardware = near.children.find(node => node.name === "flight-hardware")?.userData;
+  if (hardware?.drives.length) near.add(satelliteDrives(hardware.drives));
+  const ports = hardware?.ports;
+  const rcs = ports?.length ? attitudeControl(ports) : undefined;
+  if (rcs) near.add(rcs.jets);
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const clocks: THREE.IUniform<number>[] = [];
   const rotors: { node: THREE.Object3D; axis: "x" | "y"; speed: number }[] = [];
   root.traverse(node => {
+    if (node instanceof THREE.Points && node.name === "navigation-lights") {
+      clocks.push(node.material.uniforms.seconds);
+    }
     if (node.name === "Habitat") rotors.push({ node, axis: "y", speed: 0.12 });
     if (node.name === "Habitat_A") rotors.push({ node, axis: "x", speed: 0.18 });
     if (node.name === "Habitat_B") rotors.push({ node, axis: "x", speed: -0.18 });
   });
+  let burnTime = 0;
   let detail: Detail = "far";
   return (dt: number, pixelsPerUnit: number) => {
     const diameter = 2 * radius * pixelsPerUnit;
@@ -124,8 +171,24 @@ export function animateModel(root: THREE.Group, radius: number) {
     near.visible = detail === "near";
     far.visible = detail === "far";
     point.visible = detail === "point";
+    if (rcs && near.visible) {
+      if (reduced?.matches) {
+        rcs.jets.visible = false;
+        near.quaternion.identity();
+      } else {
+        rcs.update(dt);
+        near.quaternion.copy(rcs.rotation);
+      }
+    }
+    if (drive) {
+      drive.visible = !point.visible;
+      burnTime += dt;
+      drive.material.uniforms.power.value = reduced?.matches ? 1 : drivePower(burnTime);
+      drive.parent!.quaternion.copy(near.visible ? near.quaternion : far.quaternion);
+    }
     // At interplanetary distances the system beacon takes over.
     if (point.visible) point.scale.setScalar(17 * THREE.MathUtils.smoothstep(diameter, 0, 5) / pixelsPerUnit);
+    for (const clock of clocks) clock.value += dt;
     for (const rotor of rotors) rotor.node.rotation[rotor.axis] += dt * rotor.speed;
   };
 }

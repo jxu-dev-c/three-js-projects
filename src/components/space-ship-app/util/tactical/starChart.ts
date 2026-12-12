@@ -1,24 +1,16 @@
 import * as THREE from "three";
-import { COLOR } from "./palette";
+import { createTrails, starMotion, starSpectrum, transitSpeed } from "../shaders/transit";
 import { ecliptic } from "./systemMap";
 
-// The sky as the ship's star tracker plots it rather than as a photograph:
-// catalog points in a few magnitude classes, the Milky Way as a halftone band,
-// and a faint ecliptic/galactic reference grid. Oriented on the real sky, so
-// Proxima sits on the plotted galactic equator.
-
+// The star tracker and the galactic dust share the same ecliptic frame.
 const DEG = Math.PI / 180;
-// inside the camera's far plane; the group rides with the camera so it reads as infinity
+// Keep the catalog and dust fixed in world space, beyond all planetary
+// orbits and within the far plane even when viewed from Proxima.
 const RADIUS = 9000;
-export const STAR_COUNT = 2600;
+export const STAR_COUNT = 12500;
 // share of stars drawn toward the galactic plane rather than uniformly
 const DISK_SHARE = 0.4;
 const DISK_SIGMA = 12 * DEG;
-// power-up: the chart comes on in discrete steps once the scene starts rendering
-const REVEAL_DELAY = 0.3;
-const REVEAL_LENGTH = 1.3;
-const REVEAL_STEPS = 6;
-
 // Galactic frame in scene (ecliptic) coordinates: x to the galactic centre,
 // z to the north galactic pole. The scene's axes are a mirror of the true
 // ecliptic frame, so y comes from x × z instead of z × x.
@@ -74,42 +66,31 @@ export function generateStars(count = STAR_COUNT, seed = 1977) {
     dir.toArray(positions, i * 3);
     // magnitude classes 0 (faint) .. 3 (tracker reference star)
     const m = rand();
-    magnitudes[i] = m < 0.015 ? 3 : m < 0.07 ? 2 : m < 0.25 ? 1 : 0;
+    magnitudes[i] = m < 0.003 ? 3 : m < 0.018 ? 2 : m < 0.11 ? 1 : 0;
     seeds[i] = rand();
   }
   return { positions, magnitudes, seeds };
 }
 
-const NOISE = /* glsl */ `
-  float hash13(vec3 p) {
-    p = fract(p * 0.1031);
-    p += dot(p, p.zyx + 31.32);
-    return fract((p.x + p.y) * p.z);
-  }
-  float noise3(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(mix(hash13(i), hash13(i + vec3(1, 0, 0)), f.x),
-          mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
-      mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x),
-          mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y),
-      f.z);
-  }
-  float fbm(vec3 p) {
-    return 0.55 * noise3(p) + 0.3 * noise3(p * 2.1) + 0.15 * noise3(p * 4.3);
-  }
-`;
+// A single seamless channel replaces the per-pixel 3D noise lattice.
+function dustNoise() {
+  const random = prng(42);
+  const data = Uint8Array.from({ length: 256 * 256 }, () => random() * 256);
+  const map = new THREE.DataTexture(data, 256, 256, THREE.RedFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return map;
+}
 
 function createDome(uniforms: Record<string, THREE.IUniform>) {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       ...uniforms,
       eclToGal: { value: eclToGal },
-      gridColor: { value: COLOR.steel },
-      galColor: { value: COLOR.ice },
-      bandColor: { value: COLOR.steel },
+      dust: { value: dustNoise() },
     },
     transparent: true,
     depthWrite: false,
@@ -123,67 +104,31 @@ function createDome(uniforms: Record<string, THREE.IUniform>) {
       }
     `,
     fragmentShader: /* glsl */ `
-      #define DEG 0.017453292
       uniform mat3 eclToGal;
-      uniform float pixelRatio;
       uniform float reveal;
-      uniform vec3 gridColor;
-      uniform vec3 galColor;
-      uniform vec3 bandColor;
+      uniform sampler2D dust;
       varying vec3 vDir;
-      ${NOISE}
-
-      // angular distance to the nearest multiple of spacing, as a ~1px line
-      float gridLine(float angle, float spacing, float stretch, float px) {
-        float d = abs(fract(angle / spacing + 0.5) - 0.5) * spacing * stretch;
-        return 1.0 - smoothstep(0.4 * px, 1.3 * px, d);
-      }
 
       void main() {
-        vec3 dir = normalize(vDir);
-        // angle covered by one pixel; continuous across the atan seam, unlike fwidth(lon)
-        float px = max(length(dFdx(dir)), length(dFdy(dir)));
-
-        // ecliptic reference grid, 30° both ways, meridians fading at the poles
-        float lat = asin(clamp(dir.y, -1.0, 1.0));
-        float lon = atan(dir.z, dir.x);
-        float cosLat = cos(lat);
-        float grid = max(
-          gridLine(lat, 30.0 * DEG, 1.0, px),
-          gridLine(lon, 30.0 * DEG, cosLat, px) * smoothstep(0.08, 0.35, cosLat)
-        );
-        // the ecliptic itself, dashed every 5°
-        float ecl = gridLine(lat, 360.0 * DEG, 1.0, px) * step(0.45, fract(lon / (5.0 * DEG)));
-
-        // galactic equator, dashed every 2°, with ticks every 10° of longitude
-        // and a longer one marking the galactic centre
-        vec3 g = eclToGal * dir;
+        vec3 g = eclToGal * normalize(vDir);
         float b = asin(clamp(g.z, -1.0, 1.0));
         float l = atan(g.y, g.x);
-        float cosB = cos(b);
-        float gal = gridLine(b, 360.0 * DEG, 1.0, px) * step(0.35, fract(l / (2.0 * DEG)));
-        float tickLength = abs(l) < 1.0 * DEG ? 2.6 * DEG : 0.9 * DEG;
-        float ticks = gridLine(l, 10.0 * DEG, cosB, px) * (1.0 - step(tickLength, abs(b)));
-
-        // Milky Way as screen-space halftone: dot size follows disk density
-        float width = 8.0 * DEG + 6.0 * DEG * exp(-l * l / 0.5);
-        float density = exp(-b * b / (width * width));
-        density *= smoothstep(0.25, 0.75, fbm(g * 3.2 + 7.0));
-        float cell = 4.0 * pixelRatio;
-        vec2 cellUv = fract(gl_FragCoord.xy / cell) - 0.5;
-        float dotRadius = sqrt(density) * cell * 0.42;
-        float halftone = clamp(dotRadius - length(cellUv) * cell + 0.5, 0.0, 1.0);
-
-        vec3 color = gridColor * grid * 0.035
-          + gridColor * ecl * 0.09
-          + galColor * (gal * 0.1 + ticks * 0.14)
-          + bandColor * halftone * 0.07;
+        // Longitude wraps by exactly one texture tile. The coarser octaves
+        // sample along the unit circle so there is no cut at +/- pi.
+        vec2 uv = vec2(l * 0.15915494, b * 0.19);
+        float lane = texture2D(dust, g.xy * 0.024 + g.z * 0.05).r;
+        float gas = texture2D(dust, g.xy * 0.092 + g.z * 0.14).r;
+        gas += texture2D(dust, uv).r * 0.55 + texture2D(dust, uv * 5.0).r * 0.29;
+        float dustBand = exp(-abs(b) * 7.5) * smoothstep(0.28, 1.43, gas);
+        float rift = smoothstep(0.0, 0.11, abs(b + (lane - 0.5) * 0.17));
+        vec3 glow = mix(vec3(0.008, 0.015, 0.026), vec3(0.028, 0.022, 0.018), lane);
+        vec3 color = 2.1 * glow * dustBand * (0.31 + rift) * (1.0 + 0.67 * g.x);
         gl_FragColor = vec4(color * reveal, 1.0);
       }
     `,
   });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 64, 32), material);
-  dome.name = "star-chart-grid";
+  dome.name = "galactic-dust";
   dome.renderOrder = -1;
   dome.frustumCulled = false;
   return dome;
@@ -197,74 +142,37 @@ function createStars(uniforms: Record<string, THREE.IUniform>) {
   geometry.setAttribute("aMag", new THREE.BufferAttribute(magnitudes, 1));
   geometry.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 1));
   const material = new THREE.ShaderMaterial({
-    uniforms: {
-      ...uniforms,
-      faintColor: { value: COLOR.steel },
-      brightColor: { value: COLOR.ice },
-    },
+    uniforms,
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */ `
       uniform float pixelRatio;
-      uniform float time;
+      ${starMotion}
+      ${starSpectrum}
       attribute float aMag;
       attribute float aSeed;
+      varying vec3 vRadiance;
       varying float vMag;
-      varying float vSize;
-      varying float vLevel;
-      varying float vSeed;
-
-      float hash11(float p) {
-        p = fract(p * 0.1031);
-        p *= p + 33.33;
-        p *= p + p;
-        return fract(p);
-      }
-
       void main() {
-        vMag = aMag;
-        vSeed = aSeed;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        float size = aMag > 2.5 ? 11.0 : 1.3 + aMag * 0.85;
-        vSize = size * pixelRatio;
-        gl_PointSize = vSize;
-
-        // brightness per magnitude class, kept under the bloom threshold
-        vLevel = aMag > 2.5 ? 0.85 : aMag > 1.5 ? 0.62 : aMag > 0.5 ? 0.42 : 0.26;
-        // a few stars drop out in quantized steps, like a noisy sensor readout
-        if (fract(aSeed * 91.7) > 0.92) {
-          float tick = floor(time * (0.6 + aSeed * 1.8) + aSeed * 40.0);
-          vLevel *= hash11(tick + aSeed * 113.0) < 0.3 ? 0.3 : 1.0;
-        }
+        gl_PointSize = pixelRatio * (aMag > 2.5 ? 16.0 : 2.4 + aMag * 1.5);
+        vMag = aMag;
+        float power = aMag > 2.5 ? 3.6 : aMag > 1.5 ? 0.92 : aMag > 0.5 ? 0.32 : 0.105;
+        float smear = trailStrength(trailPixels(position, gl_Position));
+        vRadiance = spectrum(aSeed) * power * (1.0 - 0.74 * smear);
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float pixelRatio;
       uniform float reveal;
-      uniform vec3 faintColor;
-      uniform vec3 brightColor;
+      varying vec3 vRadiance;
       varying float vMag;
-      varying float vSize;
-      varying float vLevel;
-      varying float vSeed;
-
       void main() {
-        float alpha = 1.0;
-        if (vMag > 2.5) {
-          // tracker reference star: solid core inside an open "+" reticle
-          vec2 q = abs(gl_PointCoord - 0.5) * vSize;
-          float core = step(max(q.x, q.y), 1.1 * pixelRatio);
-          float arm = step(min(q.x, q.y), 0.5 * pixelRatio)
-            * step(2.6 * pixelRatio, max(q.x, q.y))
-            * step(max(q.x, q.y), 5.0 * pixelRatio);
-          alpha = max(core, arm * 0.45);
-          if (alpha <= 0.0) discard;
-        }
-        vec3 color = mix(faintColor, brightColor, vMag / 3.0);
-        // the faintest hint of spectral class, nowhere near photographic colour
-        color *= 1.0 + (vSeed - 0.5) * vec3(0.06, 0.0, -0.06);
-        gl_FragColor = vec4(color * vLevel * alpha * reveal, 1.0);
+        vec2 p = gl_PointCoord - 0.5;
+        float d2 = dot(p, p);
+        float star = exp(-d2 * (vMag > 2.5 ? 214.0 : 26.0 + 8.0 * vMag));
+        if (vMag > 1.5) star += 0.04 * exp(-d2 * 17.0);
+        gl_FragColor = vec4(vRadiance * star * reveal, 1.0);
       }
     `,
   });
@@ -276,24 +184,43 @@ function createStars(uniforms: Record<string, THREE.IUniform>) {
 }
 
 export function createStarChart() {
-  // shared uniform objects, so one write updates both materials
+  const previousClip = new THREE.Matrix4();
+  const currentClip = new THREE.Matrix4();
+  const viewport = new THREE.Vector2(window.innerWidth, window.innerHeight);
   const uniforms = {
-    time: { value: 0 },
     reveal: { value: 0 },
-    // matches the renderer's clamp in initThree
+    exposure: { value: 0 },
+    shutter: { value: 0 },
+    previousClip: { value: previousClip },
+    viewport: { value: viewport },
     pixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
   };
   const group = new THREE.Group();
   group.name = "star-chart";
-  group.add(createDome(uniforms), createStars(uniforms));
+  const stars = createStars(uniforms);
+  const trails = createTrails(stars, uniforms);
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  group.add(createDome(uniforms), stars, trails);
 
-  let shown = 0;
+  let progress = 1;
+  let previousProgress = 1;
+  group.userData.setProgress = (t: number) => { progress = t; };
   group.userData.update = (dt: number, elapsed: number, camera: THREE.Camera) => {
-    group.position.copy(camera.position);
-    uniforms.time.value = elapsed;
-    shown += dt;
-    const t = THREE.MathUtils.clamp((shown - REVEAL_DELAY) / REVEAL_LENGTH, 0, 1);
-    uniforms.reveal.value = Math.ceil(t * REVEAL_STEPS) / REVEAL_STEPS;
+    uniforms.reveal.value = THREE.MathUtils.smoothstep(elapsed, 0, 0.85);
+    const active = !reduced.matches && progress < 1;
+    const continuous = active && previousProgress <= progress && dt > 0 && dt < 0.1
+      && viewport.x === window.innerWidth && viewport.y === window.innerHeight;
+    previousClip.copy(currentClip);
+    currentClip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    viewport.set(window.innerWidth, window.innerHeight);
+    // Progress only fades the shutter in and out. The two camera poses
+    // supply all motion, including the flight's changing field of view.
+    const exposure = continuous && !previousClip.equals(currentClip)
+      ? THREE.MathUtils.smoothstep(transitSpeed(progress), 0.04, 0.62) : 0;
+    uniforms.exposure.value = exposure;
+    uniforms.shutter.value = exposure > 0 ? 0.16 * exposure / dt : 0;
+    trails.visible = exposure > 0;
+    previousProgress = active ? progress : 1;
   };
   return group;
 }

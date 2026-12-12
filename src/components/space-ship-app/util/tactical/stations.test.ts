@@ -31,8 +31,8 @@ const data = ['a', 'b'].map(id => ({
 })) as StationData[];
 
 test.each([
-  { build: Moon, radius: 15, id: 'LNA-03', on: 'planet', scale: 1.4 },
-  { build: JupiterPlanet, radius: 3, id: 'JOV-01', on: 'europa', scale: 0.55 },
+  { build: Moon, radius: 15, id: 'LNA-03', on: 'planet', scale: 1.12 },
+  { build: JupiterPlanet, radius: 3, id: 'JOV-01', on: 'europa', scale: 0.42 },
 ])('$id fits both model levels to an unchanged sphere', async ({ build, radius, id, on, scale }) => {
   const site = { ...data[0], id, on, scale, kind: 'surface', lat: 20, lon: 31 };
   const planet = await build({}, [site]);
@@ -120,6 +120,12 @@ test('a fleet shares geometry, resolves each LOD independently and isolates the 
   });
   const geometry = (o: THREE.Object3D) => (o.children[0].children[0] as THREE.Mesh).geometry;
   expect(geometry(objects[0])).toBe(geometry(objects[1]));
+  const jets = objects.map(o => o.getObjectByName('rcs-jets') as THREE.InstancedMesh);
+  expect(new Set(jets.map(jet => jet.material)).size).toBe(objects.length);
+  for (const object of objects) {
+    expect(object.getObjectsByProperty('name', 'satellite-drives')).toHaveLength(1);
+    expect(object.getObjectByName('far')!.getObjectByName('satellite-drives')).toBeUndefined();
+  }
   rig.update(0, camera);
   const visible = () => objects.map(o => o.children.filter(c => c.visible).map(c => c.name));
   expect(visible()).toEqual([['near'], ['far'], ['point']]);
@@ -134,4 +140,56 @@ test('a fleet shares geometry, resolves each LOD independently and isolates the 
   rig.setFocus(null);
   rig.update(0, camera);
   expect(objects.every(o => o.visible)).toBe(true);
+});
+
+test("physical details stay on the near model and inactive sectors hide even point sprites", async () => {
+  const planet = new THREE.Group();
+  const site = { ...data[0], id: 'PRX-01', orbit: { radius: 0, speed: 0 } };
+  const rig = await buildStations(planet, { planet: { mesh: planet, radius: 25 } }, [site]);
+  const object = rig.registry.get(site.id)!.target;
+  expect(object.getObjectByName('near')!.getObjectByName('flight-hardware')).toBeDefined();
+  expect(object.getObjectByName('near')!.getObjectByName('navigation-lights')).toBeDefined();
+  expect(object.getObjectByName('far')!.getObjectByName('flight-hardware')).toBeUndefined();
+  expect(object.getObjectByName('near')!.getObjectByName('rcs-jets')).toBeDefined();
+  expect(object.getObjectByName('far')!.getObjectByName('rcs-jets')).toBeUndefined();
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
+  object.position.z = -1000;
+  rig.setDetail(false);
+  rig.update(0, camera);
+  expect(object.visible).toBe(false);
+  rig.setDetail(true);
+  rig.update(0, camera);
+  expect(object.visible).toBe(true);
+  expect(object.getObjectByName('point')!.visible).toBe(true);
+  const drive = object.getObjectByName('main-drive')!;
+  expect(drive.visible).toBe(false);
+  for (const z of [-160, -10]) {
+    object.position.z = z;
+    rig.update(0.1, camera);
+    expect(drive.visible).toBe(true);
+    const model = object.getObjectByName(z === -160 ? 'far' : 'near')!;
+    expect(model.visible).toBe(true);
+    const lip = new THREE.Vector3(-500, 0, 0);
+    expect(drive.getWorldPosition(new THREE.Vector3()).distanceTo(model.localToWorld(lip))).toBeLessThan(1e-5);
+  }
+});
+
+test('the map reveals only the hovered orbit and clears it during inspection or travel', async () => {
+  const planet = new THREE.Group();
+  const rig = await buildStations(planet, { planet: { mesh: planet, radius: 25 } }, data);
+  const paths = planet.getObjectsByProperty('name', 'orbit-path');
+  const visiblePaths = () => paths.filter(path => path.visible);
+  expect(paths).toHaveLength(2);
+  expect(visiblePaths()).toHaveLength(0);
+  rig.registry.get('a')!.hover(true);
+  expect(visiblePaths()).toEqual([paths[0]]);
+  rig.registry.get('b')!.hover(true);
+  expect(visiblePaths()).toEqual([paths[1]]);
+  rig.setFocus('a');
+  expect(visiblePaths()).toHaveLength(0);
+  rig.setFocus(null);
+  rig.registry.get('a')!.hover(true);
+  rig.setDetail(false);
+  rig.setDetail(true);
+  expect(visiblePaths()).toHaveLength(0);
 });

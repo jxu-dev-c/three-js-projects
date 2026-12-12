@@ -123,6 +123,10 @@ export class CameraRig {
   }
 
   // The site stays fixed while the camera's look target eases toward it.
+  get orbitalTarget() {
+    return this.focus && !this.focus.surface && !this.travel ? this.focus.object : null;
+  }
+
   get focusPosition() {
     return this.focus ? this.site : null;
   }
@@ -198,8 +202,9 @@ export class CameraRig {
     this.goalPosition.copy(this.site).addScaledVector(this.direction, range);
     this.goalTarget.copy(this.site);
     this.regionShift(insets, this.goalShift).add(this.pan);
-    // A spinning octagon leaves the corners of its bounding box empty.
-    const fill = object.name === "STN-02" ? 1.22 : 0.92;
+    // Keep some terrain around a landing site. A spinning octagon
+    // leaves the corners of its bounding box empty.
+    const fill = surface ? 0.83 : object.name === "STN-02" ? 1.22 : 0.92;
     return fill * (range / distance) * this.magnification * Math.tan(THREE.MathUtils.degToRad(this.baseFov / 2)) / (innerHeight * extent);
   }
 

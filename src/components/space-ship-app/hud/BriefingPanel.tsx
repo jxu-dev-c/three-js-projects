@@ -2,7 +2,6 @@ import * as React from "react";
 import { useEffect, useRef } from "react";
 import UI_DATA from "../UI_DATA.json";
 import AssetRoster from "./AssetRoster";
-import DecodeText from "./DecodeText";
 import { StationEntry } from "../util/tactical/stations";
 
 export interface BriefingPanelProps {
@@ -68,12 +67,12 @@ export default function BriefingPanel({
             <div className="briefing__scroll">
               {site && (
                 <div className="briefing__body" key={site.id}>
-                  <p className="hud-data briefing__coords power-on">
+                  <p className="hud-data briefing__coords">
                     {site.id} · SECTOR {hud.sector} // {hud.code}
                   </p>
-                  <DecodeText as="h1" className="briefing__title dot-matrix" text={site.name} />
+                  <h1 className="briefing__title">{site.name}</h1>
 
-                  <dl className="site-readout power-on" style={{ "--d": "450ms" } as React.CSSProperties}>
+                  <dl className="site-readout">
                     <div>
                       <dt className="hud-label">Class</dt>
                       <dd>{site.readout.class}</dd>

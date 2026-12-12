@@ -1,10 +1,11 @@
 import * as THREE from "three";
+import { createLens, Focus } from "./lens";
 import Stats from "three/examples/jsm/libs/stats.module.js";
 import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import TWEEN from "@tweenjs/tween.js";
 
@@ -21,6 +22,7 @@ export const initThree = async ({
   animation,
   axisHelper = false,
   bloom = false,
+  lens,
   labels = false,
 }: {
   scene: THREE.Scene;
@@ -35,6 +37,7 @@ export const initThree = async ({
   RotateControls?: boolean;
   animation?: () => void;
   bloom?: boolean;
+  lens?: Focus;
   labels?: boolean;
 }) => {
   const renderer = new THREE.WebGLRenderer({ antialias: !bloom, powerPreference: "high-performance" });
@@ -51,14 +54,23 @@ export const initThree = async ({
 
   let composer: EffectComposer | null = null;
   let glow: UnrealBloomPass | undefined;
+  let optics: ReturnType<typeof createLens> | undefined;
   if (bloom) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    glow = new UnrealBloomPass(new THREE.Vector2(width, height), 0.38, 0.32, 1.05);
+    glow = new UnrealBloomPass(new THREE.Vector2(width, height), 0.22, 0.36, 1.25);
     composer.addPass(glow);
     // Keep the sharp image at native resolution. Bloom only needs CSS resolution.
     glow.setSize(width, height);
-    composer.addPass(new OutputPass());
+    // Neither RenderPass nor UnrealBloomPass swaps buffers. Keep the
+    // native depth attachment on this one target when presenting as well.
+    const buffer = composer.readBuffer;
+    buffer.depthTexture = new THREE.DepthTexture(buffer.width, buffer.height);
+    optics = createLens(buffer.depthTexture, glow.renderTargetsVertical[2].texture,
+      glow.renderTargetsVertical[3].texture, camera);
+    const output = new ShaderPass(optics.material);
+    output.needsSwap = false;
+    composer.addPass(output);
   }
 
   let labelRenderer: CSS2DRenderer | null = null;
@@ -91,6 +103,7 @@ export const initThree = async ({
       controls.update();
     }
     if (composer) {
+      optics?.update(dt, lens);
       composer.render(dt);
     } else {
       renderer.render(scene, camera);

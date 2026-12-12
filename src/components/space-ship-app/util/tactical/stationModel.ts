@@ -48,16 +48,47 @@ function beacon(surface: boolean) {
   return sprite;
 }
 
-export async function stationPrototype(id: string, surface: boolean, scale = 1) {
+// The bases are authored on a tangent plane at y=0. Extend their lower
+// supports by the drop to the sphere, fading to zero below the main deck.
+function fitSupports(group: THREE.Group, radius: number, center: THREE.Vector3, height: number) {
+  const p = new THREE.Vector3();
+  group.updateMatrixWorld(true);
+  group.traverse(mesh => {
+    if (!(mesh instanceof THREE.Mesh)) return;
+    const inverse = mesh.matrixWorld.clone().invert();
+    const source = mesh.geometry.getAttribute("position");
+    // Fleet clones share quantized geometry. Extended feet can fall outside
+    // the original [-1, 1] range, so give this instance floating-point positions.
+    const positions = new THREE.BufferAttribute(new Float32Array(source.count * 3), 3);
+    for (let i = 0; i < source.count; i++) {
+      p.fromBufferAttribute(source, i).applyMatrix4(mesh.matrixWorld);
+      const x = p.x - center.x;
+      const z = p.z - center.z;
+      const drop = radius - Math.sqrt(Math.max(0, radius * radius - x * x - z * z));
+      p.y -= drop * (1 - THREE.MathUtils.smoothstep(p.y, 0, height * 0.25));
+      p.applyMatrix4(inverse);
+      positions.setXYZ(i, p.x, p.y, p.z);
+    }
+    mesh.geometry = mesh.geometry.clone().setAttribute("position", positions);
+    mesh.geometry.computeBoundingBox();
+    mesh.geometry.computeBoundingSphere();
+  });
+}
+
+export async function stationPrototype(id: string, surfaceRadius: number | undefined, scale = 1) {
   const [near, far]: THREE.Group[] = await Promise.all([loadAssembly(id, false), loadAssembly(id, true)]);
   near.name = "near";
   far.name = "far";
   const bounds = new THREE.Box3().setFromObject(near);
   const size = bounds.getSize(new THREE.Vector3());
   const units = (spans[id] ?? 5) * scale / size.x;
+  if (surfaceRadius) {
+    const center = bounds.getCenter(new THREE.Vector3());
+    for (const group of [near, far]) fitSupports(group, surfaceRadius / units, center, size.y);
+    bounds.setFromObject(near).getSize(size);
+  }
   const offset = bounds.getCenter(new THREE.Vector3()).multiplyScalar(-units);
-  // Centre the camera on the assembly, but plant the feet at local y=0.
-  const lift = surface ? -offset.y : 0;
+  const lift = surfaceRadius ? -offset.y : 0;
   for (const group of [near, far]) {
     group.position.copy(offset);
     group.scale.setScalar(units);
@@ -71,7 +102,7 @@ export async function stationPrototype(id: string, surface: boolean, scale = 1) 
   }
   const root = new THREE.Group();
   root.name = id;
-  const point = beacon(surface);
+  const point = beacon(!!surfaceRadius);
   root.add(near, far, point);
   near.visible = point.visible = false;
   const halfSize = size.multiplyScalar(units / 2);

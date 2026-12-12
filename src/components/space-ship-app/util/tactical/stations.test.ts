@@ -1,13 +1,19 @@
 import * as THREE from 'three';
+import { JupiterPlanet } from '../model/Jupiter';
+import { Moon } from '../model/Moon';
 import { buildStations, pickStation, pickStationInstance, StationData } from './stations';
 
 import { detailFor } from './stationModel';
 
+jest.mock('../texture/loadTexture', () => ({
+  loadTexture: async () => new (require('three').Texture)(),
+}));
 jest.mock('./fleet', () => ({
   loadAssembly: async () => {
     const THREE = require('three');
     const hull = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 2),
       new THREE.MeshStandardMaterial({ map: new THREE.Texture() }));
+    hull.position.y = 1.5; // Feet at y=0 in the assembly's coordinates.
     return new THREE.Group().add(hull);
   },
 }));
@@ -23,6 +29,33 @@ jest.mock('three/examples/jsm/renderers/CSS2DRenderer.js', () => {
 const data = ['a', 'b'].map(id => ({
   id, name: id, type: 'relaySat', kind: 'orbit', readout: { alt: 'orbit', status: 'online' },
 })) as StationData[];
+
+test.each([
+  { build: Moon, radius: 15, id: 'LNA-03', on: 'planet', scale: 1.4 },
+  { build: JupiterPlanet, radius: 3, id: 'JOV-01', on: 'europa', scale: 0.55 },
+])('$id fits both model levels to an unchanged sphere', async ({ build, radius, id, on, scale }) => {
+  const site = { ...data[0], id, on, scale, kind: 'surface', lat: 20, lon: 31 };
+  const planet = await build({}, [site]);
+  const target: THREE.Object3D = planet.userData.stations.get(id).target;
+  const surface = target.parent as THREE.Mesh;
+  expect(surface.receiveShadow).toBe(true);
+  const position = surface.geometry.getAttribute('position');
+  const p = new THREE.Vector3();
+  let error = 0;
+  for (let i = 0; i < position.count; i++) {
+    error = Math.max(error, Math.abs(p.fromBufferAttribute(position, i).length() - radius));
+  }
+  expect(error).toBeLessThan(1e-5);
+
+  const center = surface.getWorldPosition(new THREE.Vector3());
+  for (const level of ['near', 'far']) {
+    const hull = target.getObjectByName(level)!.children[0] as THREE.Mesh;
+    const bounds = hull.geometry.boundingBox!;
+    expect(bounds.max.y).toBeCloseTo(1.5);
+    const feet = hull.localToWorld(bounds.min.clone());
+    expect(feet.distanceTo(center)).toBeCloseTo(radius, 5);
+  }
+});
 
 test('hover transfers between sites without clearing the selected highlight or a newer hover', async () => {
   const planet = new THREE.Group();

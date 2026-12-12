@@ -122,6 +122,11 @@ export class CameraRig {
     return this.target;
   }
 
+  // The site stays fixed while the camera's look target eases toward it.
+  get focusPosition() {
+    return this.focus ? this.site : null;
+  }
+
   setFocus(focus: FocusTarget | null) {
     if (this.focus === focus) return;
     this.focus = focus;

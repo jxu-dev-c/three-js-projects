@@ -1,10 +1,11 @@
 import * as THREE from "three";
-import { createTrails, starSpectrum, transitSpeed } from "../shaders/transit";
+import { createTrails, starMotion, starSpectrum, transitSpeed } from "../shaders/transit";
 import { ecliptic } from "./systemMap";
 
 // The star tracker and the galactic dust share the same ecliptic frame.
 const DEG = Math.PI / 180;
-// inside the camera's far plane; the group rides with the camera so it reads as infinity
+// Keep the catalog and dust fixed in world space, beyond all planetary
+// orbits and within the far plane even when viewed from Proxima.
 const RADIUS = 9000;
 export const STAR_COUNT = 12500;
 // share of stars drawn toward the galactic plane rather than uniformly
@@ -146,7 +147,8 @@ function createStars(uniforms: Record<string, THREE.IUniform>) {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */ `
-      uniform float pixelRatio, exposure;
+      uniform float pixelRatio;
+      ${starMotion}
       ${starSpectrum}
       attribute float aMag;
       attribute float aSeed;
@@ -157,7 +159,8 @@ function createStars(uniforms: Record<string, THREE.IUniform>) {
         gl_PointSize = pixelRatio * (aMag > 2.5 ? 16.0 : 2.4 + aMag * 1.5);
         vMag = aMag;
         float power = aMag > 2.5 ? 3.6 : aMag > 1.5 ? 0.92 : aMag > 0.5 ? 0.32 : 0.105;
-        vRadiance = spectrum(aSeed) * power * (1.0 - 0.74 * exposure);
+        float smear = trailStrength(trailPixels(position, gl_Position));
+        vRadiance = spectrum(aSeed) * power * (1.0 - 0.74 * smear);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -181,37 +184,43 @@ function createStars(uniforms: Record<string, THREE.IUniform>) {
 }
 
 export function createStarChart() {
-  // shared uniform objects, so one write updates both materials
+  const previousClip = new THREE.Matrix4();
+  const currentClip = new THREE.Matrix4();
+  const viewport = new THREE.Vector2(window.innerWidth, window.innerHeight);
   const uniforms = {
     reveal: { value: 0 },
     exposure: { value: 0 },
-    // matches the renderer's clamp in initThree
+    shutter: { value: 0 },
+    previousClip: { value: previousClip },
+    viewport: { value: viewport },
     pixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
   };
   const group = new THREE.Group();
   group.name = "star-chart";
-  const pole = new THREE.Vector3(0.21, 0.16, -1).normalize();
-  const axis = new THREE.Vector3();
   const stars = createStars(uniforms);
-  const trails = createTrails(stars, pole, uniforms.exposure);
+  const trails = createTrails(stars, uniforms);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   group.add(createDome(uniforms), stars, trails);
-  let angle = 0;
 
-  group.userData.setProgress = (progress: number) => {
-    // During the crossing, sweep the sky and galactic dust together.
-    // Both endpoints return exactly to the authored ecliptic frame.
-    const speed = reduced.matches ? 0 : transitSpeed(progress);
-    const exposure = THREE.MathUtils.smoothstep(speed, 0.09, 0.85);
-    uniforms.exposure.value = exposure;
-    trails.visible = exposure > 0.001;
-    if (trails.visible) trails.material.uniforms.height.value = window.innerHeight;
-    angle = (progress - 0.5) * 2.15 * THREE.MathUtils.smoothstep(speed, 0.0, 0.34);
-  };
-  group.userData.update = (_dt: number, elapsed: number, camera: THREE.Camera) => {
-    group.position.copy(camera.position);
-    group.quaternion.setFromAxisAngle(axis.copy(pole).applyQuaternion(camera.quaternion), angle);
+  let progress = 1;
+  let previousProgress = 1;
+  group.userData.setProgress = (t: number) => { progress = t; };
+  group.userData.update = (dt: number, elapsed: number, camera: THREE.Camera) => {
     uniforms.reveal.value = THREE.MathUtils.smoothstep(elapsed, 0, 0.85);
+    const active = !reduced.matches && progress < 1;
+    const continuous = active && previousProgress <= progress && dt > 0 && dt < 0.1
+      && viewport.x === window.innerWidth && viewport.y === window.innerHeight;
+    previousClip.copy(currentClip);
+    currentClip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    viewport.set(window.innerWidth, window.innerHeight);
+    // Progress only fades the shutter in and out. The two camera poses
+    // supply all motion, including the flight's changing field of view.
+    const exposure = continuous && !previousClip.equals(currentClip)
+      ? THREE.MathUtils.smoothstep(transitSpeed(progress), 0.04, 0.62) : 0;
+    uniforms.exposure.value = exposure;
+    uniforms.shutter.value = exposure > 0 ? 0.16 * exposure / dt : 0;
+    trails.visible = exposure > 0;
+    previousProgress = active ? progress : 1;
   };
   return group;
 }

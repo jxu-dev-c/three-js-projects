@@ -11,49 +11,64 @@ export const starSpectrum = /* glsl */ `
   }
 `;
 
-// One short strip per catalog star, curled about a common celestial pole.
-// Project the tangent as well as the star so the penumbra is a constant
-// width in CSS pixels, even on the short arcs close to the pole.
-export function createTrails(stars: THREE.Points, pole: THREE.Vector3, exposure: THREE.IUniform<number>) {
-  const strip = new THREE.PlaneGeometry(1, 2, 6, 1).translate(0.5, 0, 0);
+// Screen-space displacement from the current star back toward its previous
+// projection. The same shutter controls the point and its fading trail.
+export const starMotion = /* glsl */ `
+  uniform mat4 previousClip;
+  uniform vec2 viewport;
+  uniform float shutter;
+  uniform float exposure;
+
+  vec2 trailPixels(vec3 at, vec4 head) {
+    if (exposure <= 0.0 || head.w <= 0.0) return vec2(0.0);
+    vec4 previous = previousClip * vec4(at, 1.0);
+    if (previous.w <= 0.0) return vec2(0.0);
+    vec2 motion = (previous.xy / previous.w - head.xy / head.w) * viewport * 0.5;
+    // Limit long streaks on sharp turns without changing their direction.
+    float limit = min(viewport.x, viewport.y) * 0.11;
+    return motion * min(shutter, limit / max(length(motion), 0.001));
+  }
+
+  float trailStrength(vec2 pixels) {
+    return exposure * smoothstep(0.8, 8.0, length(pixels));
+  }
+`;
+
+export function createTrails(stars: THREE.Points, uniforms: Record<string, THREE.IUniform>) {
+  const strip = new THREE.PlaneGeometry(1, 2).translate(0.5, 0, 0);
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setIndex(strip.index);
   geometry.setAttribute("position", strip.attributes.position);
   const { position, aMag, aSeed } = stars.geometry.attributes;
-  geometry.setAttribute("direction", new THREE.InstancedBufferAttribute(position.array, 3));
+  geometry.setAttribute("starPosition", new THREE.InstancedBufferAttribute(position.array, 3));
   geometry.setAttribute("aMag", new THREE.InstancedBufferAttribute(aMag.array, 1));
   geometry.setAttribute("aSeed", new THREE.InstancedBufferAttribute(aSeed.array, 1));
   geometry.instanceCount = position.count;
   const material = new THREE.ShaderMaterial({
-    uniforms: { exposure, pole: { value: pole }, height: { value: window.innerHeight } },
+    uniforms,
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     forceSinglePass: true,
     vertexShader: /* glsl */ `
-      uniform float height, exposure;
-      uniform vec3 pole;
-      attribute vec3 direction;
+      attribute vec3 starPosition;
       attribute float aMag, aSeed;
       varying vec2 vStrip;
       varying vec3 color;
       ${starSpectrum}
+      ${starMotion}
       void main() {
-        vec3 head = mat3(modelViewMatrix) * direction;
-        float a = -0.24 * exposure * position.x;
-        vec3 p = head * cos(a) + cross(pole, head) * sin(a) + pole * dot(pole, head) * (1.0 - cos(a));
-        vec3 tangent = cross(pole, p);
-        vec2 projected = p.xy * tangent.z - tangent.xy * p.z;
-        vec2 normal2D = vec2(-projected.y, projected.x) / max(length(projected), 0.001);
-        vec4 clip = projectionMatrix * vec4(p, 1.0);
+        vec4 head = projectionMatrix * modelViewMatrix * vec4(starPosition, 1.0);
+        vec2 trail = trailPixels(starPosition, head);
+        vec2 normal2D = vec2(-trail.y, trail.x) / max(length(trail), 0.001);
         float width = 1.25 + 0.24 * aMag;
-        vec2 ratio = vec2(projectionMatrix[0][0] / projectionMatrix[1][1], 1.0);
-        clip.xy += normal2D * ratio * (2.0 * width * position.y * clip.w / height);
-        gl_Position = clip;
+        vec2 offset = trail * position.x + normal2D * width * position.y;
+        gl_Position = head;
+        gl_Position.xy += offset * (2.0 * head.w / viewport);
         vStrip = position.xy;
         float flux = aMag > 2.5 ? 0.49 : aMag > 1.5 ? 0.21 : aMag > 0.5 ? 0.092 : 0.024;
-        color = spectrum(aSeed) * flux * exposure;
+        color = spectrum(aSeed) * flux * trailStrength(trail);
       }
     `,
     fragmentShader: /* glsl */ `

@@ -41,29 +41,59 @@ test('orients the chart on the real galactic frame', () => {
   expect(Math.abs(galacticLatitude(proxima)) / DEG).toBeLessThan(3);
 });
 
-test('the exposure uses the same stars and resets on arrival or reduced motion', () => {
+test('star trails use the previous camera projection and never rotate the sky', () => {
   const media = { matches: false };
   const original = window.matchMedia;
   window.matchMedia = () => media as MediaQueryList;
   try {
     const chart = createStarChart();
     const stars = chart.getObjectByName('star-chart-stars') as THREE.Points;
-    const trails = chart.getObjectByName('stellar-exposure') as THREE.Mesh;
-    expect(trails.geometry.attributes.direction.array).toBe(stars.geometry.attributes.position.array);
-    const camera = new THREE.PerspectiveCamera();
-    const frame = (t: number) => {
-      chart.userData.setProgress(t);
-      chart.userData.update(1 / 60, 2, camera);
+    const trails = chart.getObjectByName('stellar-exposure') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    expect(trails.geometry.attributes.starPosition.array).toBe(stars.geometry.attributes.position.array);
+    const { previousClip, shutter } = trails.material.uniforms;
+    const camera = new THREE.PerspectiveCamera(50, 1.6, 0.5, 20000);
+    const frame = (progress: number, dt = 1 / 60) => {
+      camera.updateMatrixWorld();
+      chart.userData.setProgress(progress);
+      chart.userData.update(dt, 2, camera);
+      expect(chart.quaternion.equals(new THREE.Quaternion())).toBe(true);
+      expect(chart.position.length()).toBe(0);
       return trails.visible;
     };
+    const point = new THREE.Vector3(450, 120, -8800);
+    const delta = () => point.clone().applyMatrix4(previousClip.value).sub(point.clone().project(camera));
     expect(frame(0)).toBe(false);
+    expect(frame(0.38)).toBe(false); // stationary, even during a transfer
+    camera.position.x += 20;
     expect(frame(0.45)).toBe(true);
-    expect(chart.quaternion.w).toBeLessThan(1);
-    expect(frame(1)).toBe(false);
-    expect(chart.quaternion.w).toBe(1);
+    expect(delta().x).toBeGreaterThan(0);
+    expect(delta().y).toBeCloseTo(0);
+    camera.position.x -= 20;
+    expect(frame(0.5)).toBe(true);
+    expect(delta().x).toBeLessThan(0);
+    const prior = point.clone().project(camera);
+    camera.rotation.x = 0.15;
+    camera.fov = 58;
+    camera.updateProjectionMatrix();
+    expect(frame(0.52)).toBe(true);
+    expect(point.clone().applyMatrix4(previousClip.value).distanceTo(prior)).toBeLessThan(1e-6);
+    expect(Math.abs(delta().y)).toBeGreaterThan(0.1);
+
+    camera.position.z += 100;
+    expect(frame(0.4)).toBe(false); // interrupted travel
+    camera.position.z += 100;
+    expect(frame(0.5, 0.1)).toBe(false); // suspended tab
+    camera.position.z += 100;
+    expect(frame(0.55)).toBe(true);
+    expect(delta().x).toBeGreaterThan(0);
     media.matches = true;
-    expect(frame(0.45)).toBe(false);
-    expect(chart.quaternion.w).toBe(1);
+    camera.position.z += 100;
+    expect(frame(0.56)).toBe(false);
+    expect(shutter.value).toBe(0);
+    media.matches = false;
+    expect(frame(0.57)).toBe(false);
+    camera.position.z += 100;
+    expect(frame(1)).toBe(false);
   } finally {
     window.matchMedia = original;
   }

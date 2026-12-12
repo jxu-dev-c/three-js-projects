@@ -43,14 +43,14 @@ const compress = (au: THREE.Vector3) => {
   return r === 0 ? new THREE.Vector3() : au.clone().normalize().multiplyScalar(WORLD_SCALE * Math.log10(1 + r * 9));
 };
 
-// heading that keeps each planet's star behind-right of it, as authored
+// Keep Sol behind-right in the three Solar System overviews.
 const framingYaw = (position: THREE.Vector3, star: THREE.Vector3) => {
   const toStar = star.clone().sub(position);
   return Math.atan2(toStar.x, toStar.z) - Math.atan2(AUTHORED_SUN.x, AUTHORED_SUN.z);
 };
-const overviewCamera = (position: THREE.Vector3, star: THREE.Vector3) =>
+const overviewCamera = (position: THREE.Vector3, yaw: number) =>
   CAMERA_OFFSET.clone()
-    .applyAxisAngle(new THREE.Vector3(0, 1, 0), framingYaw(position, star))
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
     .add(position);
 
 export function buildSystemLayout(): Record<number, Body> {
@@ -58,11 +58,10 @@ export function buildSystemLayout(): Record<number, Body> {
 
   const earthAu = ecliptic(1, 20);
   const earth = compress(earthAu);
-  const earthCamera = overviewCamera(earth, sol);
-  const earthYaw = earthCamera.clone().sub(earth);
+  const earthYaw = framingYaw(earth, sol);
   // the Moon hangs upper-left behind Earth in Terra's overview (384,400 km)
   const moonDir = new THREE.Vector3(130, 25, 150)
-    .applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(earthYaw.x, earthYaw.z) - Math.atan2(0, -95))
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), earthYaw)
     .normalize();
   const moonAu = earthAu.clone().addScaledVector(moonDir, 384_400 / AU_KM);
   const moon = earth.clone().addScaledVector(moonDir, 190);
@@ -73,10 +72,15 @@ export function buildSystemLayout(): Record<number, Body> {
   // Proxima Centauri: ~268,000 AU at ecliptic lon 239°, lat -44.8°
   const proximaAu = ecliptic(268_000, 239, -44.8);
   const proxima = compress(proximaAu);
-  // its own red dwarf lights it, placed to match the authored composition
-  const proximaStar = proxima.clone().addScaledVector(AUTHORED_SUN, 600);
+  // Light the clouds, rings and ship from the upper right of the Home view.
+  const proximaSun = new THREE.Vector3(-0.83, 0.35, -0.16).normalize();
+  const proximaStar = proxima.clone().addScaledVector(proximaSun, 600);
 
-  const body = (num: number, name: string, code: string, radius: number, au: THREE.Vector3, position: THREE.Vector3, star: THREE.Vector3): Body => ({
+  const body = (
+    num: number, name: string, code: string, radius: number,
+    au: THREE.Vector3, position: THREE.Vector3, star: THREE.Vector3,
+    yaw = framingYaw(position, star)
+  ): Body => ({
     num,
     name,
     code,
@@ -84,13 +88,13 @@ export function buildSystemLayout(): Record<number, Body> {
     au,
     position,
     star,
-    yaw: framingYaw(position, star),
-    cameraPosition: overviewCamera(position, star),
+    yaw,
+    cameraPosition: overviewCamera(position, yaw),
   });
 
   return {
-    0: body(0, "Proxima b", "PRX-B", 25, proximaAu, proxima, proximaStar),
-    1: body(1, "Terra", "SOL-3", 25, earthAu, earth, sol),
+    0: body(0, "Proxima b", "PRX-B", 25, proximaAu, proxima, proximaStar, 0),
+    1: body(1, "Terra", "SOL-3", 25, earthAu, earth, sol, earthYaw),
     2: body(2, "Luna", "SOL-3A", 15, moonAu, moon, sol),
     3: body(3, "Jupiter", "SOL-5", 25, jupiterAu, jupiter, sol),
   };

@@ -52,6 +52,7 @@ export class CameraRig {
   mouse = { x: 0, y: 0 };
   // planet radius to keep in frame on the overview (narrow screens back off)
   planetRadius = 0;
+  overviewZoom = 1;
   insets: { overview: Insets; focus: Insets } = { overview: NO_INSETS, focus: NO_INSETS };
 
   private focus: FocusTarget | null = null;
@@ -219,7 +220,7 @@ export class CameraRig {
   update() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
 
-    let zoom = 1;
+    let zoom = this.overviewZoom;
     this.goalUp.copy(UP);
     if (this.focus) {
       zoom = this.focusPose(this.focus);

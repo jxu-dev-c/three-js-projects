@@ -9,6 +9,7 @@ export interface StationData {
   name: string;
   type: string;
   kind: string;
+  pinHeight?: number;
   on?: string;
   lat?: number;
   lon?: number;
@@ -149,7 +150,7 @@ export async function buildStations(
       id: station.id,
       name: station.name,
       sub: `${station.id} · ${station.readout.alt} · ${station.readout.status}`,
-      height: accent ? 9 : 6,
+      height: station.pinHeight ?? (accent ? 9 : 6),
       accent,
     });
     stationsRoot.add(pin.group);

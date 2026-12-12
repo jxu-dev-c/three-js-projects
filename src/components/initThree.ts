@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createLens, Focus } from "./lens";
 import Stats from "three/examples/jsm/libs/stats.module.js";
 import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -21,6 +22,7 @@ export const initThree = async ({
   animation,
   axisHelper = false,
   bloom = false,
+  lens,
   labels = false,
 }: {
   scene: THREE.Scene;
@@ -35,6 +37,7 @@ export const initThree = async ({
   RotateControls?: boolean;
   animation?: () => void;
   bloom?: boolean;
+  lens?: Focus;
   labels?: boolean;
 }) => {
   const renderer = new THREE.WebGLRenderer({ antialias: !bloom, powerPreference: "high-performance" });
@@ -51,6 +54,7 @@ export const initThree = async ({
 
   let composer: EffectComposer | null = null;
   let glow: UnrealBloomPass | undefined;
+  let optics: ReturnType<typeof createLens> | undefined;
   if (bloom) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
@@ -58,38 +62,15 @@ export const initThree = async ({
     composer.addPass(glow);
     // Keep the sharp image at native resolution. Bloom only needs CSS resolution.
     glow.setSize(width, height);
-    // The final pass goes directly to the display. Three applies the
-    // renderer's tone mapping and transfer curve once, after filtering.
-    composer.addPass(new ShaderPass({
-      uniforms: { tDiffuse: { value: null } },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = vec4(position.xy, 0.0, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform sampler2D tDiffuse;
-        varying vec2 vUv;
-        void main() {
-          // Filter along the edge, keeping flat areas and thin details sharp.
-          vec3 hdr = texture2D(tDiffuse, vUv).rgb;
-          float luma = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
-          vec2 slope = vec2(dFdx(luma), dFdy(luma));
-          vec2 tangent = vec2(-slope.y, slope.x) / (length(slope) + 0.001);
-          vec2 delta = tangent * fwidth(vUv) * 0.65;
-          vec3 edges = texture2D(tDiffuse, vUv - delta).rgb + texture2D(tDiffuse, vUv + delta).rgb;
-          hdr = mix(hdr, 0.5 * edges, 0.37 * smoothstep(0.05, 0.43, length(slope)));
-          vec3 balance = mix(vec3(0.96, 1.0, 1.06), vec3(1.02, 1.0, 0.99), smoothstep(0.0, 0.62, luma));
-          gl_FragColor = vec4(mix(hdr, vec3(luma), 0.045) * balance, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `,
-      depthTest: false,
-      depthWrite: false,
-    }));
+    // Neither RenderPass nor UnrealBloomPass swaps buffers. Keep the
+    // native depth attachment on this one target when presenting as well.
+    const buffer = composer.readBuffer;
+    buffer.depthTexture = new THREE.DepthTexture(buffer.width, buffer.height);
+    optics = createLens(buffer.depthTexture, glow.renderTargetsVertical[2].texture,
+      glow.renderTargetsVertical[3].texture, camera);
+    const output = new ShaderPass(optics.material);
+    output.needsSwap = false;
+    composer.addPass(output);
   }
 
   let labelRenderer: CSS2DRenderer | null = null;
@@ -122,6 +103,7 @@ export const initThree = async ({
       controls.update();
     }
     if (composer) {
+      optics?.update(dt, lens);
       composer.render(dt);
     } else {
       renderer.render(scene, camera);

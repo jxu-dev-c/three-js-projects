@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import { attitudeControl, maneuvers } from "./attitude";
-import { createDrive, drivePower } from "../shaders/drive";
+import { createDrive, drivePower, satelliteDrives } from "../shaders/drive";
 import { flightHardware } from "./flightHardware";
 import { navigationLights } from "./navigationLights";
 import { terrain } from "./terrain";
 import { transitSpeed } from "../shaders/transit";
 
-test.each(["PRX-01", "STN-01", "STN-03", "LNA-02A", "JOV-02"])(
+test.each(["PRX-01", "STN-01", "STN-03", "LNA-01", "LNA-02A", "JOV-02"])(
   "%s batches the additional fittings with valid indices and normals", id => {
     const fittings = flightHardware(id)!;
     const geometry = fittings.geometry;
@@ -37,7 +37,7 @@ test("flight trails peak at midflight and vanish on approach and departure", () 
   expect([0, 0.25, 0.5, 0.75, 1].map(transitSpeed)).toEqual([0, 0.25, 1, 0.25, 0]);
 });
 
-test.each(["PRX-01", "STN-01", "JOV-02"])("%s jets fire in balanced pairs with a counter-pulse", id => {
+test.each(["PRX-01", "STN-01", "LNA-01", "JOV-02"])("%s jets fire in balanced pairs with a counter-pulse", id => {
   const ports = flightHardware(id)!.userData.ports;
   const choices = maneuvers(ports);
   expect(choices.length).toBeGreaterThan(0);
@@ -76,3 +76,20 @@ test("the drive brightens in place and stays confined to the bell", () => {
   expect(drive.material.depthWrite).toBe(false);
   expect(drive.castShadow).toBe(false);
 });
+
+test.each([["LNA-01", 6], ["JOV-02", 2]] as const)(
+  "%s keeps its drive glow aligned to the nozzle lips and separate from RCS", (id, count) => {
+    const { drives, ports } = flightHardware(id)!.userData;
+    const glow = satelliteDrives(drives);
+    expect(glow.count).toBe(count);
+    const matrix = new THREE.Matrix4();
+    for (let i = 0; i < glow.count; i++) {
+      glow.getMatrixAt(i, matrix);
+      const at = new THREE.Vector3().setFromMatrixPosition(matrix);
+      const axis = new THREE.Vector3(0, 1, 0).transformDirection(matrix);
+      expect(at.distanceTo(new THREE.Vector3(...drives[i].lip))).toBeLessThan(1e-5);
+      expect(axis.dot(new THREE.Vector3(...drives[i].axis))).toBeCloseTo(1, 5);
+      expect(ports).not.toContainEqual(drives[i]);
+    }
+  }
+);

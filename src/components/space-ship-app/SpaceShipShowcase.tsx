@@ -31,6 +31,7 @@ import {
 import { preparePlanet, warmScene } from "./util/tactical/preparation";
 import { updateSunlight } from "./util/tactical/sunlight";
 import { createLazyPlanet, PLANET_LOADED_EVENT } from "./util/tactical/lazyPlanet";
+import { createFlyby } from "./util/model/flyby";
 import { createStarChart } from "./util/tactical/starChart";
 
 // Share decoded cloud maps between worlds.
@@ -231,8 +232,9 @@ export default function SpaceShipShowcase(props: IAppProps) {
           canvas,
           width,
           height,
-          // the chart rides last so planet indices still match sectors
-          mesh: [...meshList, starChart],
+          // Keep sector indices stable.
+          mesh: [...meshList, starChart, createFlyby(rig)],
+          lens: rig,
           prepare: async renderer => {
             renderer.toneMapping = THREE.ACESFilmicToneMapping;
             renderer.toneMappingExposure = 1.12;

@@ -120,6 +120,12 @@ test('a fleet shares geometry, resolves each LOD independently and isolates the 
   });
   const geometry = (o: THREE.Object3D) => (o.children[0].children[0] as THREE.Mesh).geometry;
   expect(geometry(objects[0])).toBe(geometry(objects[1]));
+  const jets = objects.map(o => o.getObjectByName('rcs-jets') as THREE.InstancedMesh);
+  expect(new Set(jets.map(jet => jet.material)).size).toBe(objects.length);
+  for (const object of objects) {
+    expect(object.getObjectsByProperty('name', 'satellite-drives')).toHaveLength(1);
+    expect(object.getObjectByName('far')!.getObjectByName('satellite-drives')).toBeUndefined();
+  }
   rig.update(0, camera);
   const visible = () => objects.map(o => o.children.filter(c => c.visible).map(c => c.name));
   expect(visible()).toEqual([['near'], ['far'], ['point']]);

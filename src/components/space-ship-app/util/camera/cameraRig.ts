@@ -123,6 +123,10 @@ export class CameraRig {
   }
 
   // The site stays fixed while the camera's look target eases toward it.
+  get orbitalTarget() {
+    return this.focus && !this.focus.surface && !this.travel ? this.focus.object : null;
+  }
+
   get focusPosition() {
     return this.focus ? this.site : null;
   }

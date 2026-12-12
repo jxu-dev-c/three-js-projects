@@ -23,6 +23,7 @@ test("fits the off-centre view, magnifies without crossing the hull and resets o
   try {
     rig.setFocus({ object, halfSize, radius, surface: false });
     settle();
+    expect(rig.orbitalTarget).toBe(object);
     const center = object.position.clone().project(camera);
     expect(center.x).toBeCloseTo((insets.left - insets.right) / innerWidth, 3);
     expect(center.y).toBeCloseTo((insets.bottom - insets.top) / innerHeight, 3);
@@ -42,7 +43,10 @@ test("fits the off-centre view, magnifies without crossing the hull and resets o
     settle();
     expect(camera.zoom).toBeCloseTo(initial);
     expect(direction().distanceTo(original)).toBeLessThan(0.001);
+    rig.setFocus({ object, halfSize, radius, surface: true });
+    expect(rig.orbitalTarget).toBeNull();
     rig.setFocus(null);
+    expect(rig.orbitalTarget).toBeNull();
     settle();
     expect(camera.zoom).toBeCloseTo(1.25);
     rig.overviewZoom = 1;

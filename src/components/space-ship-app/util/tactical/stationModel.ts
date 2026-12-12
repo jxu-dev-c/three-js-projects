@@ -3,7 +3,7 @@ import { loadAssembly } from "./fleet";
 import { COLOR } from "./palette";
 import { flightHardware } from "../model/flightHardware";
 import { attitudeControl } from "../model/attitude";
-import { createDrive, drivePower } from "../shaders/drive";
+import { createDrive, drivePower, satelliteDrives } from "../shaders/drive";
 import { navigationLights } from "../model/navigationLights";
 import { terrain } from "../model/terrain";
 import { lightHull } from "../shaders/fleetLight";
@@ -147,7 +147,9 @@ export function animateModel(root: THREE.Group, radius: number) {
   const [near, far, point] = root.children;
   const drive = root.getObjectByName("main-drive") as ReturnType<typeof createDrive> | undefined;
   // The shuttle in the hub is docked. Only free-flying vessels pulse.
-  const ports = near.children.find(node => node.name === "flight-hardware")?.userData.ports;
+  const hardware = near.children.find(node => node.name === "flight-hardware")?.userData;
+  if (hardware?.drives.length) near.add(satelliteDrives(hardware.drives));
+  const ports = hardware?.ports;
   const rcs = ports?.length ? attitudeControl(ports) : undefined;
   if (rcs) near.add(rcs.jets);
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");

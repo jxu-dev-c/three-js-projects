@@ -11,6 +11,7 @@ const up = new THREE.Vector3(0, 1, 0);
 // stationary parts of an assembly into one indexed, vertex-coloured draw.
 class Fittings {
   private ports: Port[] = [];
+  readonly drives: Port[] = [];
   private positions: number[] = [];
   private normals: number[] = [];
   private colors: number[] = [];
@@ -48,11 +49,13 @@ class Fittings {
       at[1] + direction[1] * t * scale,
       at[2] + direction[2] * t * scale,
     ];
-    if (!direction[0]) this.ports.push({ lip: p(1.63), axis: direction, radius: scale });
+    const port = { lip: p(1.63), axis: direction, radius: scale };
+    if (!direction[0]) this.ports.push(port);
     this.tube(p(0), p(0.38), 0.63 * scale, bronze);
     this.tube(p(0.38), p(1.52), 0.44 * scale, carbon, scale, true);
     this.tube(p(1.49), p(1.63), 1.04 * scale, steel, 1.04 * scale, true);
     this.tube(p(1.61), p(0.46), 0.91 * scale, 0x16191e, 0.38 * scale);
+    return port;
   }
 
   finish() {
@@ -66,6 +69,7 @@ class Fittings {
       vertexColors: true, metalness: 0.72, roughness: 0.36,
     }));
     mesh.userData.ports = this.ports;
+    mesh.userData.drives = this.drives;
     mesh.name = "flight-hardware";
     return mesh;
   }
@@ -112,6 +116,13 @@ export function flightHardware(id: string) {
         for (let y = -31; y < 29; y += 6) parts.box([x, y, side * 42], [7.6, 0.46, 1.5], bronze);
       }
     }
+    if (id === "LNA-01") {
+      // Outside the bus, below the reflector and clear of both solar wings.
+      for (const x of [-0.69, 0.69]) {
+        parts.box([x, -0.82, side * 1.09], [0.43, 0.35, 0.24]);
+        parts.nozzle([x, -0.82, side * 1.19], [0, 0, side], 0.125);
+      }
+    }
     if (id === "LNA-02A") {
       for (const x of [-7.3, 6.1]) {
         parts.box([x, 1.1, side * 4.75], [1.64, 1.29, 0.6]);
@@ -119,6 +130,9 @@ export function flightHardware(id: string) {
       }
     }
     if (id === "JOV-02") {
+      // Outboard of the aft radiators. The downward-facing tube is an instrument.
+      parts.box([-4.77, -0.24, side * 0.98], [0.53, 0.51, 0.51]);
+      parts.drives.push(parts.nozzle([-5, -0.24, side * 0.98], [-1, 0, 0], 0.21));
       parts.box([-3.2, -0.3, side * 1.68], [0.97, 0.81, 0.28]);
       for (const dx of [-0.21, 0.21]) parts.nozzle([-3.2 + dx, -0.3, side * 1.8], [0, 0, side], 0.17);
     }
@@ -136,6 +150,15 @@ export function flightHardware(id: string) {
       const at = (r: number): Point => [-463, r * Math.sin(angle), r * Math.cos(angle)];
       parts.tube(at(71), at(94), 7.4, carbon);
       parts.nozzle(at(92), [-1, 0, 0], 10.5);
+    }
+  }
+  if (id === "LNA-01") {
+    // Six small bells already authored on the underside of the relay.
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      parts.drives.push({
+        lip: [0.88 * Math.cos(a), -1.39, 0.88 * Math.sin(a)], axis: [0, -1, 0], radius: 0.098,
+      });
     }
   }
   return parts.finish();

@@ -1,11 +1,11 @@
 import * as THREE from "three";
+import type { Port } from "../model/flightHardware";
 
 // A thin luminous volume at the mouth of the bell. Measure the minimum
 // distance to the view ray in unit-sphere space for a soft edge, even
 // when seen side-on. The metal liner receives light separately in lightHull.
-export function createDrive() {
-  const geometry = new THREE.SphereGeometry(1, 32, 16);
-  const material = new THREE.ShaderMaterial({
+function glowMaterial() {
+  return new THREE.ShaderMaterial({
     uniforms: { power: { value: 0 } },
     transparent: true,
     depthWrite: false,
@@ -14,8 +14,12 @@ export function createDrive() {
       varying vec3 surface, ray;
       void main() {
         surface = position;
-        ray = position - inverse(modelViewMatrix)[3].xyz;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        mat4 frame = modelViewMatrix;
+        #ifdef USE_INSTANCING
+          frame *= instanceMatrix;
+        #endif
+        ray = position - inverse(frame)[3].xyz;
+        gl_Position = projectionMatrix * frame * vec4(position, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -30,7 +34,26 @@ export function createDrive() {
       }
     `,
   });
-  const glow = new THREE.Mesh(geometry, material);
+}
+
+export function satelliteDrives(ports: Port[]) {
+  const glow = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), glowMaterial(), ports.length);
+  glow.name = "satellite-drives";
+  glow.material.uniforms.power.value = 0.58;
+  const pose = new THREE.Object3D();
+  const up = new THREE.Vector3(0, 1, 0);
+  ports.forEach(({ lip, axis, radius }, i) => {
+    pose.position.set(...lip);
+    pose.quaternion.setFromUnitVectors(up, new THREE.Vector3(...axis));
+    pose.scale.set(1.45, 0.42, 1.45).multiplyScalar(radius);
+    pose.updateMatrix();
+    glow.setMatrixAt(i, pose.matrix);
+  });
+  return glow;
+}
+
+export function createDrive() {
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), glowMaterial());
   glow.name = "main-drive";
   glow.position.x = -500;
   glow.scale.set(31, 114, 114);

@@ -15,9 +15,9 @@ test('generates the same unit-length catalog on every load', () => {
   for (let i = 0; i < STAR_COUNT; i += 97) {
     expect(new THREE.Vector3().fromArray(a.positions, i * 3).length()).toBeCloseTo(1, 5);
   }
-  const reticles = Array.from(a.magnitudes).filter((m) => m === 3).length;
-  expect(reticles).toBeGreaterThan(20);
-  expect(reticles).toBeLessThan(70);
+  const brightStars = Array.from(a.magnitudes).filter((m) => m === 3).length;
+  expect(brightStars).toBeGreaterThan(20);
+  expect(brightStars).toBeLessThan(70);
 });
 
 test('crowds stars toward the galactic plane', () => {

@@ -1,8 +1,6 @@
 import * as THREE from "three";
 import { Body } from "./systemMap";
 import { createSurfaceAtmosphere } from "./atmosphere";
-import { createAtmosphere } from "./hudShell";
-import { COLOR } from "./palette";
 import { StationRegistry } from "./stations";
 
 // A body that renders as a cheap procedural stand-in (no textures, no
@@ -20,7 +18,7 @@ export interface LazyPlanetOptions {
 
 const EMPTY_REGISTRY: StationRegistry = new Map();
 
-// tinted sphere + lat/long line work + rim glow: reads as a planet at range
+// Keep the proxy silhouette quiet while maps stream in.
 function createProxy(radius: number, tint: THREE.Color, terrestrial: boolean) {
   const group = new THREE.Group();
   group.name = "proxy";
@@ -31,48 +29,7 @@ function createProxy(radius: number, tint: THREE.Color, terrestrial: boolean) {
     )
   );
 
-  const points: THREE.Vector3[] = [];
-  const r = radius * 1.003;
-  const segments = 64;
-  // parallels every 30°, meridians every 30°
-  for (let lat = -60; lat <= 60; lat += 30) {
-    const y = r * Math.sin((lat * Math.PI) / 180);
-    const ring = r * Math.cos((lat * Math.PI) / 180);
-    for (let i = 0; i < segments; i++) {
-      const a0 = (i / segments) * Math.PI * 2;
-      const a1 = ((i + 1) / segments) * Math.PI * 2;
-      points.push(
-        new THREE.Vector3(Math.cos(a0) * ring, y, Math.sin(a0) * ring),
-        new THREE.Vector3(Math.cos(a1) * ring, y, Math.sin(a1) * ring)
-      );
-    }
-  }
-  for (let lon = 0; lon < 360; lon += 30) {
-    const a = (lon * Math.PI) / 180;
-    for (let i = 0; i < segments / 2; i++) {
-      const t0 = (i / (segments / 2)) * Math.PI - Math.PI / 2;
-      const t1 = ((i + 1) / (segments / 2)) * Math.PI - Math.PI / 2;
-      points.push(
-        new THREE.Vector3(Math.cos(t0) * Math.cos(a) * r, Math.sin(t0) * r, Math.cos(t0) * Math.sin(a) * r),
-        new THREE.Vector3(Math.cos(t1) * Math.cos(a) * r, Math.sin(t1) * r, Math.cos(t1) * Math.sin(a) * r)
-      );
-    }
-  }
-  group.add(
-    new THREE.LineSegments(
-      new THREE.BufferGeometry().setFromPoints(points),
-      new THREE.LineBasicMaterial({
-        color: COLOR.steel,
-        transparent: true,
-        opacity: 0.35,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    )
-  );
-  group.add(terrestrial
-    ? createSurfaceAtmosphere(radius, { opacity: 0.4 })
-    : createAtmosphere(radius * 1.34, { opacity: 0.4 }));
+  if (terrestrial) group.add(createSurfaceAtmosphere(radius, { opacity: 0.4 }));
   return group;
 }
 

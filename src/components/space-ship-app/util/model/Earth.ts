@@ -6,12 +6,10 @@ import Emissive from "../../../../asset/earth/Earth_emissive.jpeg";
 import PlanetCloudBase from "../../../../asset/earth/Clouds.jpeg";
 
 import { loadTexture } from "../texture/loadTexture";
-import { applyTacticalSurface } from "../tactical/tacticalSurface";
-import { createSurfaceAtmosphere } from "../tactical/atmosphere";
-import { createOrbitalPlane } from "../tactical/hudShell";
+import { createTerrestrial } from "../shaders/terrestrial";
+import { createCorona } from "../shaders/globe";
 import { rigPlanet } from "../tactical/planet";
 import { StationData } from "../tactical/stations";
-import { COLOR } from "../tactical/palette";
 
 const RADIUS = 25;
 
@@ -25,55 +23,18 @@ export const Earth = async (
       loadTexture(url)
     )
   );
-  base.colorSpace = THREE.SRGBColorSpace;
-  emissive.colorSpace = THREE.SRGBColorSpace;
-
-  const material = new THREE.MeshStandardMaterial({
-    map: base,
-    metalness: 0,
-    // roughen the oceans: a bright sun glint pulls focus from the sites
-    roughness: 1,
-    normalMap,
-    normalScale: new THREE.Vector2(1, 1),
-    roughnessMap,
-    emissiveMap: emissive,
-    emissiveIntensity: 1.4,
-    emissive: COLOR.ice,
+  const surface = createTerrestrial(RADIUS, {
+    base, relief: normalMap, weather: clouds, earth: { coast: roughnessMap, cities: emissive },
   });
-  // ocean mask lives in the green channel of the roughness map
-  const uniforms = applyTacticalSurface(material, {
-    mode: "coast",
-    mask: roughnessMap,
-    maskThreshold: [0.68, 0.78],
-    maskTexel: [0.0005, 0.001],
-    grade: 0.75,
-    nightFill: 0.13,
-    lineIntensity: 0.095,
-    scanIntensity: 0.14,
-    nightEmissiveOnly: true,
-    oceanRoughnessFloor: 0.8,
-  });
-  const surface = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 96, 96), material);
-
-  const cloudsMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(RADIUS + 0.6, 64, 64),
-    new THREE.MeshStandardMaterial({
-      alphaMap: clouds,
-      color: COLOR.steel.clone().multiplyScalar(0.5),
-      transparent: true,
-      opacity: 0.3,
-      depthWrite: false,
-    })
-  );
-
-  group.add(surface, cloudsMesh, createSurfaceAtmosphere(RADIUS), createOrbitalPlane(RADIUS));
+  surface.rotation.y = 0.82;
+  const air = createCorona(RADIUS, new THREE.Color(0.07, 0.42, 1.4), new THREE.Color(2.9, 2.5, 1.9));
+  group.add(surface, air);
   group.position.set(Px, Py, Pz);
 
   return rigPlanet({
     group,
     surface,
-    clouds: cloudsMesh,
-    uniforms: [uniforms],
+    time: surface.material.uniforms.uTime,
     stations,
     radius: RADIUS,
   });

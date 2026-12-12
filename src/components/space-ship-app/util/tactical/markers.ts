@@ -61,41 +61,24 @@ export function createPin({
     ]),
     mat
   );
-  // flag tick at the top of the stem
-  const flag = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, height, 0),
-      new THREE.Vector3(-1.2, height, 0),
-    ]),
-    mat
-  );
-  // diamond at the base
-  const s = 0.6;
-  const diamond = new THREE.LineLoop(
-    new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, s, 0),
-      new THREE.Vector3(s, 0, 0),
-      new THREE.Vector3(0, -s, 0),
-      new THREE.Vector3(-s, 0, 0),
-    ]),
-    mat
-  );
-  group.add(stem, flag, diamond);
+  // A single fine leader ties each floating name to its moving target.
+  group.add(stem);
 
   const element = document.createElement("div");
   element.className = `hud-pin ${accent ? "hud-pin--accent" : ""}`;
   element.dataset.stationId = id;
+  element.setAttribute("aria-label", name);
   element.innerHTML = `<span class="hud-pin__name">${name}</span><span class="hud-pin__sub">${sub}</span>`;
   const label = new CSS2DObject(element);
-  // camera looks down +z, so world -x is screen-right: label grows rightward from the flag
   label.center.set(0, 1);
-  label.position.set(-1.2, height, 0);
+  label.position.set(0, height, 0);
   group.add(label);
 
   const base = color.clone();
   const hot = glow(COLOR.accent, 2.4);
   const setActive = (on: boolean) => {
     element.classList.toggle("is-active", on);
+    mat.opacity = on ? 0.6 : 0.1;
     mat.color.copy(on ? hot : base);
   };
 
@@ -112,9 +95,10 @@ export interface OrbitPathOptions {
 // Circle in the local XZ plane; the caller tilts it to the orbit inclination
 export function createOrbitPath(
   radius: number,
-  { color = COLOR.steel, opacity = 0.22, dashed = false, ticks = 0 }: OrbitPathOptions = {}
+  { color = COLOR.steel, opacity = 0.13, dashed = false, ticks = 0 }: OrbitPathOptions = {}
 ) {
   const group = new THREE.Group();
+  group.name = "orbit-path";
   const points: THREE.Vector3[] = [];
   const segments = 160;
   for (let i = 0; i <= segments; i++) {
@@ -167,7 +151,7 @@ export function createLinkLines(
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   const lines = new THREE.LineSegments(
     geometry,
-    additiveLine(glow(COLOR.steel, 1.4), 0.55)
+    additiveLine(COLOR.steel, 0.16)
   );
   lines.frustumCulled = false;
   const a = new THREE.Vector3();

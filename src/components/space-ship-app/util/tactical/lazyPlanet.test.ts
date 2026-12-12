@@ -2,8 +2,6 @@ import * as THREE from 'three';
 import { createLazyPlanet, PLANET_LOADED_EVENT } from './lazyPlanet';
 import { Body } from './systemMap';
 
-jest.mock('./hudShell', () => ({ createAtmosphere: () => new (require('three').Group)() }));
-
 const body = { num: 1, radius: 25, position: new THREE.Vector3(), yaw: 0 } as Body;
 const fullPlanet = () => {
   const group = new THREE.Group();

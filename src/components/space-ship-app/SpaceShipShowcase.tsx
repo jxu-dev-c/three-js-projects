@@ -28,33 +28,25 @@ import {
   SECTOR_SELECT_EVENT,
   transitDuration,
 } from "./util/tactical/systemMap";
-import { fleetLighting, preparePlanet, warmScene } from "./util/tactical/preparation";
+import { preparePlanet, warmScene } from "./util/tactical/preparation";
 import { updateSunlight } from "./util/tactical/sunlight";
 import { createLazyPlanet, PLANET_LOADED_EVENT } from "./util/tactical/lazyPlanet";
 import { createStarChart } from "./util/tactical/starChart";
 
-// share decoded images between loaders (Europa reuses the Moon's base map)
+// Share decoded cloud maps between worlds.
 THREE.Cache.enabled = true;
 
 // HUD
 import HudHeader from "./hud/HudHeader";
-import HudFrame from "./hud/HudFrame";
 import BriefingPanel from "./hud/BriefingPanel";
 import OpWindow from "./hud/OpWindow";
-import PowerUp from "./hud/PowerUp";
 import BootLoader from "./hud/BootLoader";
 
 export interface IAppProps {}
 
-// first-load power-up: total length, and when the op window lights (see .is-booting in index.css)
-const BOOT_SEQUENCE_MS = 2200;
-const OP_WINDOW_BOOT_MS = 1300;
-
 export default function SpaceShipShowcase(props: IAppProps) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const [isInited, setIsInited] = useState(false);
-  // display power-up sequence that runs once, right after the boot loader
-  const [isBooting, setIsBooting] = useState(true);
   const mouse = useRef({ x: 0, y: 0 });
   const [loadingProgress, setLoadingProgress] = useState<any>({});
   const [activeMesh, setActiveMesh] = useState<number>(0);
@@ -104,7 +96,10 @@ export default function SpaceShipShowcase(props: IAppProps) {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const home = sector === 0;
-    rig.overviewZoom = home ? (w < MOBILE_BREAKPOINT ? 1.13 : 1.25) : 1;
+    const mobile = w < MOBILE_BREAKPOINT;
+    rig.overviewZoom = mobile
+      ? (home ? 1.05 : sector === 3 ? 0.84 : 0.72)
+      : (home ? 1.25 : sector === 2 ? 1.42 : 1.04);
     const header = document.querySelector(".hud-header")?.getBoundingClientRect().bottom ?? 100;
     const full = document.querySelector(".inspection-tools.is-expanded");
     if (w < MOBILE_BREAKPOINT) {
@@ -216,7 +211,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
         markersRef.current.setActive(activeMesh);
 
         const light = new THREE.DirectionalLight(
-          0xffffff,
+          0xfff2de,
           LightingObject?.objectIntensity || 0
         );
         light.castShadow = true;
@@ -229,6 +224,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
         // faint steel fill so the night side keeps its silhouette
         scene.add(new THREE.AmbientLight(COLOR.steel, 0.12));
         setLoadingProgress(LoadingObject[5]);
+        let inFlight = false;
         const renderInstance = await initThree({
           scene,
           camera,
@@ -243,12 +239,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
             renderer.shadowMap.enabled = true;
             renderer.shadowMap.type = THREE.PCFSoftShadowMap;
             updateLight();
-            const lightFleet = fleetLighting(renderer);
-            lightFleet(scene);
-            prepare = async group => {
-              lightFleet(group);
-              await preparePlanet(group, renderer, camera, scene);
-            };
+            prepare = group => preparePlanet(group, renderer, camera, scene);
             await warmScene(scene, camera, renderer);
           },
           showPerformance: false,
@@ -258,6 +249,11 @@ export default function SpaceShipShowcase(props: IAppProps) {
           labels: true,
           animation: () => {
             rig.update();
+            starChart.userData.setProgress(rig.progress);
+            if (inFlight !== (rig.progress < 0.92)) {
+              inFlight = rig.progress < 0.92;
+              canvas.classList.toggle("in-flight", inFlight);
+            }
             updateLight();
           },
         });
@@ -432,12 +428,6 @@ export default function SpaceShipShowcase(props: IAppProps) {
     setActiveMesh(index);
   }, []);
 
-  useEffect(() => {
-    if (!isInited) return;
-    const id = window.setTimeout(() => setIsBooting(false), BOOT_SEQUENCE_MS);
-    return () => window.clearTimeout(id);
-  }, [isInited]);
-
   const activePlanet = fetchPlanetObject(activeMesh);
   const registry: StationRegistry | undefined =
     renderInstance?.mesh[activeMesh]?.userData.stations;
@@ -451,15 +441,11 @@ export default function SpaceShipShowcase(props: IAppProps) {
     activeMesh === 0 ? "Pioneer Human Expansion in Space" : activePlanet?.copies?.tagline;
 
   return (
-    <section className={`three-section ${isInited && isBooting ? "is-booting" : ""}`}>
-      {isInited && isBooting && <PowerUp />}
-      {isInited && (
-        <HudFrame
-          coordinate={mouse.current}
-          inspecting={!!focusedEntry}
-          sector={`${activePlanet?.hud?.sector} · ${activePlanet?.hud?.code}`}
-          assetCount={stationEntries.length}
-        />
+    <section className="three-section">
+      {isInited && !expanded && (
+        <div className="view-hint hud-data" key={focusedId ?? "overview"}>
+          {focusedId ? "Drag to orbit · Scroll to zoom · Shift-drag to pan · Esc to return" : "Drag to rotate · Select a site to inspect"}
+        </div>
       )}
       <div className="ui-overlay">
         <HudHeader
@@ -483,7 +469,6 @@ export default function SpaceShipShowcase(props: IAppProps) {
               callToAction={activePlanet?.copies?.call_to_action}
               code={activePlanet?.hud?.code}
               hidden={!!focusedEntry}
-              bootDelay={isBooting ? OP_WINDOW_BOOT_MS : 0}
             />
             {focusedEntry && (
               <div className={`inspection-tools hud-data ${expanded ? "is-expanded" : ""}`} role="group" aria-label="Model view">

@@ -59,7 +59,7 @@ export async function buildStations(
 ) {
   const registry: StationRegistry = new Map();
   const models: { object: THREE.Object3D; animate: ReturnType<typeof animateModel> }[] = [];
-  const paths: THREE.Object3D[] = [];
+
   const carriers: { obj: THREE.Object3D; speed: number; id: string }[] = [];
   let detailed = true;
   let focusedId: string | null = null;
@@ -72,7 +72,10 @@ export async function buildStations(
   for (const station of data) {
     const surface = station.kind === "surface" ? surfaces[station.on ?? "planet"] : undefined;
     const objects: THREE.Object3D[] = [];
-    const { root, lift, halfSize } = await stationPrototype(station.id, surface?.radius, station.scale);
+    const paths: THREE.Object3D[] = [];
+    const { root, lift, halfSize } = await stationPrototype(
+      station.id, surface ?? surfaces.planet, !!surface, station.scale
+    );
     const radius = halfSize.length();
     const make = () => {
       const object = objects.length ? root.clone() : root;
@@ -117,7 +120,7 @@ export async function buildStations(
         const link = createLinkLines(stationsRoot, objects);
         paths.push(link.lines);
         stationsRoot.add(link.lines);
-        linkUpdates.push(link.update);
+        linkUpdates.push(() => { if (link.lines.visible) link.update(); });
       }
     }
 
@@ -125,7 +128,7 @@ export async function buildStations(
       id: station.id,
       name: station.name,
       sub: `${station.id} · ${station.readout.alt} · ${station.readout.status}`,
-      height: station.pinHeight ?? (surface ? 9 : 6),
+      height: station.pinHeight ?? (surface ? 5 : 4),
       accent: !!surface,
     });
     stationsRoot.add(pin.group);
@@ -134,11 +137,13 @@ export async function buildStations(
     const highlight = (on: boolean) => {
       const lit = on || hoveredId === station.id || focusedId === station.id;
       pin.setActive(lit);
+      paths.forEach(path => { path.visible = detailed && !focusedId && lit; });
     };
     const hover = (on: boolean) => {
       if (on) setHover(station.id);
       else if (hoveredId === station.id) setHover(null);
     };
+    highlight(false);
     pin.element.addEventListener("mouseenter", () => hover(true));
     pin.element.addEventListener("mouseleave", () => hover(false));
     pin.element.addEventListener("click", (event) => {
@@ -171,16 +176,17 @@ export async function buildStations(
   const mainRadius = surfaces.planet?.radius ?? 25;
 
   const update = (dt: number, camera: THREE.Camera) => {
+    if (!detailed) return;
     // Keep the selected site still so the user can examine a single part.
     carriers.forEach((c) => {
-      if (detailed && c.id !== focusedId) c.obj.rotation.y += c.speed * dt;
+      if (c.id !== focusedId) c.obj.rotation.y += c.speed * dt;
     });
     const focal = window.innerHeight * camera.projectionMatrix.elements[5] * 0.5;
     const selected = focusedId && registry.get(focusedId)?.target;
     planet.getWorldPosition(center);
     for (const { object, animate } of models) {
       object.getWorldPosition(world);
-      if (detailed && !selected) {
+      if (!selected) {
         // Each satellite can be occluded independently of the fleet's label.
         toTarget.copy(world).sub(camera.position);
         const dist = toTarget.length();
@@ -193,7 +199,7 @@ export async function buildStations(
       object.visible = world.z < 0 && (!selected || object === selected);
       if (object.visible) animate(dt, focal / -world.z);
     }
-    if (focusedId || !detailed) return;
+    if (focusedId) return;
     linkUpdates.forEach((fn) => fn());
     planet.getWorldQuaternion(planetQuat);
 
@@ -210,30 +216,48 @@ export async function buildStations(
       stationsRoot.worldToLocal(pin.group.position.copy(world));
       if (data.kind !== "surface") pin.group.position.y += 1.5;
       pin.group.quaternion.copy(planetQuat).invert();
+      // Hang the name below high orbits to avoid the navigation bar. Test
+      // the unflipped position so the label cannot oscillate between sides.
+      pin.group.scale.y = 1;
+      pin.label.getWorldPosition(world).project(camera);
+      const narrow = window.innerWidth < 576;
+      const below = (1 - world.y) * window.innerHeight / 2 < (narrow ? 155 : 128);
+      if (below) pin.group.scale.y = -1;
+      let anchor = world.x > 0.44 ? 1 : 0;
+      if (narrow) {
+        // Compact ID labels are 18vw wide. Keep a gutter even when the orbit
+        // extends past the screen, without a synchronous DOM measurement.
+        const x = (world.x + 1) / 2;
+        anchor = 0.5 + (x - THREE.MathUtils.clamp(x, 0.13, 0.87)) / 0.18;
+      }
+      pin.label.center.set(anchor, below ? 0 : 1);
     });
   };
 
   const showGuides = () => {
     const visible = detailed && !focusedId;
-    paths.forEach(path => (path.visible = visible));
-    registry.forEach(entry => (entry.pin.group.visible = visible));
+    registry.forEach(entry => {
+      entry.pin.group.visible = visible;
+      entry.highlight(false);
+    });
   };
 
   const setFocus = (id: string | null) => {
     setHover(null);
-    const previous = focusedId;
     focusedId = id;
     const selected = id && registry.get(id);
     if (selected) {
       selected.target.userData.occluded = false;
       selected.pin.label.visible = true;
     }
-    [previous, id].forEach((key) => key && registry.get(key)?.highlight(false));
     showGuides();
   };
 
   const setDetail = (on: boolean) => {
     detailed = on;
+    if (!on) setHover(null);
+    // At system-map scale only the planetary beacon should be visible.
+    models.forEach(({ object }) => { object.visible = on; });
     showGuides();
   };
 

@@ -1,6 +1,5 @@
 import * as React from "react";
 import { useEffect } from "react";
-import { InlineIcon } from "@iconify/react";
 
 export interface SectorTab {
   icon: string;
@@ -38,8 +37,6 @@ export default function SectorTabs({ data, activeIndex, onSelect, onPreview }: S
           onMouseEnter={() => onPreview?.(index)}
           onFocus={() => onPreview?.(index)}
         >
-          <span className="sector-tab__index">{String(index + 1).padStart(2, "0")}</span>
-          <InlineIcon icon={item.icon} className="sector-tab__icon" />
           <span className="sector-tab__title">{item.title}</span>
         </button>
       ))}

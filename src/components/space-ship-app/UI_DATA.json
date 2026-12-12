@@ -256,7 +256,7 @@
         {
           "id": "PRX-01",
           "name": "Generational Ship",
-          "pinHeight": 9.2,
+          "pinHeight": 5.2,
           "type": "generationShip",
           "kind": "orbital",
           "scale": 0.8,

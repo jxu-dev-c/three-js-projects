@@ -13,7 +13,7 @@ const DEG = Math.PI / 180;
 const WORLD_SCALE = 700;
 // authored overview: camera offset from the planet, and the sun direction it was lit with
 const CAMERA_OFFSET = new THREE.Vector3(0, -8, -95);
-const AUTHORED_SUN = new THREE.Vector3(-50, 5, 43).normalize();
+const AUTHORED_SUN = new THREE.Vector3(-1, 0, -0.49).normalize();
 export const SECTOR_SELECT_EVENT = "sector-select";
 export const SECTOR_PREVIEW_EVENT = "sector-preview";
 
@@ -43,7 +43,7 @@ const compress = (au: THREE.Vector3) => {
   return r === 0 ? new THREE.Vector3() : au.clone().normalize().multiplyScalar(WORLD_SCALE * Math.log10(1 + r * 9));
 };
 
-// Keep Sol behind-right in the three Solar System overviews.
+// Keep Sol on the right in the three Solar System overviews.
 const framingYaw = (position: THREE.Vector3, star: THREE.Vector3) => {
   const toStar = star.clone().sub(position);
   return Math.atan2(toStar.x, toStar.z) - Math.atan2(AUTHORED_SUN.x, AUTHORED_SUN.z);
@@ -73,7 +73,7 @@ export function buildSystemLayout(): Record<number, Body> {
   const proximaAu = ecliptic(268_000, 239, -44.8);
   const proxima = compress(proximaAu);
   // Light the clouds, rings and ship from the upper right of the Home view.
-  const proximaSun = new THREE.Vector3(-0.83, 0.35, -0.16).normalize();
+  const proximaSun = new THREE.Vector3(-0.83, 0.4, -0.08).normalize();
   const proximaStar = proxima.clone().addScaledVector(proximaSun, 600);
 
   const body = (

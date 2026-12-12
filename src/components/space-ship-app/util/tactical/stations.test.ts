@@ -135,3 +135,42 @@ test('a fleet shares geometry, resolves each LOD independently and isolates the 
   rig.update(0, camera);
   expect(objects.every(o => o.visible)).toBe(true);
 });
+
+test("physical details stay on the near model and inactive sectors hide even point sprites", async () => {
+  const planet = new THREE.Group();
+  const site = { ...data[0], id: 'PRX-01', orbit: { radius: 0, speed: 0 } };
+  const rig = await buildStations(planet, { planet: { mesh: planet, radius: 25 } }, [site]);
+  const object = rig.registry.get(site.id)!.target;
+  expect(object.getObjectByName('near')!.getObjectByName('flight-hardware')).toBeDefined();
+  expect(object.getObjectByName('near')!.getObjectByName('navigation-lights')).toBeDefined();
+  expect(object.getObjectByName('far')!.getObjectByName('flight-hardware')).toBeUndefined();
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
+  object.position.z = -1000;
+  rig.setDetail(false);
+  rig.update(0, camera);
+  expect(object.visible).toBe(false);
+  rig.setDetail(true);
+  rig.update(0, camera);
+  expect(object.visible).toBe(true);
+  expect(object.getObjectByName('point')!.visible).toBe(true);
+});
+
+test('the map reveals only the hovered orbit and clears it during inspection or travel', async () => {
+  const planet = new THREE.Group();
+  const rig = await buildStations(planet, { planet: { mesh: planet, radius: 25 } }, data);
+  const paths = planet.getObjectsByProperty('name', 'orbit-path');
+  const visiblePaths = () => paths.filter(path => path.visible);
+  expect(paths).toHaveLength(2);
+  expect(visiblePaths()).toHaveLength(0);
+  rig.registry.get('a')!.hover(true);
+  expect(visiblePaths()).toEqual([paths[0]]);
+  rig.registry.get('b')!.hover(true);
+  expect(visiblePaths()).toEqual([paths[1]]);
+  rig.setFocus('a');
+  expect(visiblePaths()).toHaveLength(0);
+  rig.setFocus(null);
+  rig.registry.get('a')!.hover(true);
+  rig.setDetail(false);
+  rig.setDetail(true);
+  expect(visiblePaths()).toHaveLength(0);
+});

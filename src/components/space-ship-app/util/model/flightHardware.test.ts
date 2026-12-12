@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { attitudeControl, maneuvers } from "./attitude";
+import { createDrive, drivePower } from "../shaders/drive";
 import { flightHardware } from "./flightHardware";
 import { navigationLights } from "./navigationLights";
 import { terrain } from "./terrain";
@@ -20,7 +22,7 @@ test.each(["PRX-01", "STN-01", "STN-03", "LNA-02A", "JOV-02"])(
   }
 );
 
-test.each([[15, 5.04], [3, 1.87]])("debris follows the sphere at radius %s", (radius, span) => {
+test.each([[15, 4.032], [3, 1.428]])("debris follows the sphere at radius %s", (radius, span) => {
   const center = new THREE.Vector3(0.15, 0.3, -0.27);
   const rocks = terrain(radius, center, span, radius === 3);
   const matrix = new THREE.Matrix4();
@@ -33,4 +35,44 @@ test.each([[15, 5.04], [3, 1.87]])("debris follows the sphere at radius %s", (ra
 
 test("flight trails peak at midflight and vanish on approach and departure", () => {
   expect([0, 0.25, 0.5, 0.75, 1].map(transitSpeed)).toEqual([0, 0.25, 1, 0.25, 0]);
+});
+
+test.each(["PRX-01", "STN-01", "JOV-02"])("%s jets fire in balanced pairs with a counter-pulse", id => {
+  const ports = flightHardware(id)!.userData.ports;
+  const choices = maneuvers(ports);
+  expect(choices.length).toBeGreaterThan(0);
+  for (const { pair, reverse } of choices) {
+    const force = new THREE.Vector3(...pair.first.axis).add(new THREE.Vector3(...pair.second.axis));
+    expect(force.length()).toBe(0);
+    expect(pair.torque.dot(reverse.torque)).toBeCloseTo(-1, 4);
+  }
+});
+
+test("an attitude correction pulses twice and returns to trim", () => {
+  const rcs = attitudeControl(flightHardware("PRX-01")!.userData.ports)!;
+  const pulses: number[] = [];
+  let maxTurn = 0;
+  for (let frame = 0; frame < 240; frame++) {
+    const visible = rcs.jets.visible;
+    rcs.update(1 / 60);
+    if (!visible && rcs.jets.visible) pulses.push(frame);
+    maxTurn = Math.max(maxTurn, rcs.rotation.angleTo(new THREE.Quaternion()));
+    if (pulses.length === 2 && rcs.rotation.w === 1) break;
+  }
+  expect(pulses).toHaveLength(2);
+  expect(maxTurn).toBeGreaterThan(0);
+  expect(maxTurn).toBeLessThan(0.021);
+  expect(rcs.jets.visible).toBe(false);
+  expect(rcs.rotation.w).toBeCloseTo(1, 5);
+});
+
+test("the drive brightens in place and stays confined to the bell", () => {
+  const drive = createDrive();
+  expect(drivePower(0.1)).toBe(0);
+  expect(drivePower(1)).toBeGreaterThan(0);
+  expect(drivePower(1)).toBeLessThan(1);
+  expect(drivePower(3)).toBeGreaterThan(0.95);
+  expect(drive.scale.x).toBeLessThan(75);
+  expect(drive.material.depthWrite).toBe(false);
+  expect(drive.castShadow).toBe(false);
 });

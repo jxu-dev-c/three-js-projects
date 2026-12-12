@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { loadAssembly } from "./fleet";
 import { COLOR } from "./palette";
 import { flightHardware } from "../model/flightHardware";
+import { attitudeControl } from "../model/attitude";
+import { createDrive, drivePower } from "../shaders/drive";
 import { navigationLights } from "../model/navigationLights";
 import { terrain } from "../model/terrain";
 import { lightHull } from "../shaders/fleetLight";
@@ -105,6 +107,7 @@ export async function stationPrototype(id: string, body: Surface, landed: boolea
     const shuttle = near.children.find(child => child.userData.id === "LNA-02A");
     if (shuttle) equip(shuttle, "LNA-02A");
   }
+  const drive = id === "PRX-01" ? createDrive() : undefined;
   const offset = bounds.getCenter(new THREE.Vector3()).multiplyScalar(-units);
   const lift = landed ? -offset.y : 0;
   for (const group of [near, far]) {
@@ -113,7 +116,9 @@ export async function stationPrototype(id: string, body: Surface, landed: boolea
     group.traverse((object) => {
       if (object instanceof THREE.Mesh) {
         object.castShadow = object.receiveShadow = true;
-        lightHull(object.material, body, id);
+        lightHull(object.material, body, id, drive && {
+          frame: group.matrixWorld, power: drive.material.uniforms.power,
+        });
       }
     });
   }
@@ -124,6 +129,15 @@ export async function stationPrototype(id: string, body: Surface, landed: boolea
   root.name = id;
   const point = beacon(landed);
   root.add(near, far, point);
+  if (drive) {
+    // The same glow follows both LODs. Keep it outside the bounds used
+    // for selection, camera distance and the directional shadow map.
+    const mount = new THREE.Group();
+    mount.position.copy(offset);
+    mount.scale.setScalar(units);
+    mount.add(drive);
+    root.add(mount);
+  }
   near.visible = point.visible = false;
   const halfSize = size.multiplyScalar(units / 2);
   return { root, lift, halfSize };
@@ -131,6 +145,12 @@ export async function stationPrototype(id: string, body: Surface, landed: boolea
 
 export function animateModel(root: THREE.Group, radius: number) {
   const [near, far, point] = root.children;
+  const drive = root.getObjectByName("main-drive") as ReturnType<typeof createDrive> | undefined;
+  // The shuttle in the hub is docked. Only free-flying vessels pulse.
+  const ports = near.children.find(node => node.name === "flight-hardware")?.userData.ports;
+  const rcs = ports?.length ? attitudeControl(ports) : undefined;
+  if (rcs) near.add(rcs.jets);
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const clocks: THREE.IUniform<number>[] = [];
   const rotors: { node: THREE.Object3D; axis: "x" | "y"; speed: number }[] = [];
   root.traverse(node => {
@@ -141,6 +161,7 @@ export function animateModel(root: THREE.Group, radius: number) {
     if (node.name === "Habitat_A") rotors.push({ node, axis: "x", speed: 0.18 });
     if (node.name === "Habitat_B") rotors.push({ node, axis: "x", speed: -0.18 });
   });
+  let burnTime = 0;
   let detail: Detail = "far";
   return (dt: number, pixelsPerUnit: number) => {
     const diameter = 2 * radius * pixelsPerUnit;
@@ -148,6 +169,21 @@ export function animateModel(root: THREE.Group, radius: number) {
     near.visible = detail === "near";
     far.visible = detail === "far";
     point.visible = detail === "point";
+    if (rcs && near.visible) {
+      if (reduced?.matches) {
+        rcs.jets.visible = false;
+        near.quaternion.identity();
+      } else {
+        rcs.update(dt);
+        near.quaternion.copy(rcs.rotation);
+      }
+    }
+    if (drive) {
+      drive.visible = !point.visible;
+      burnTime += dt;
+      drive.material.uniforms.power.value = reduced?.matches ? 1 : drivePower(burnTime);
+      drive.parent!.quaternion.copy(near.visible ? near.quaternion : far.quaternion);
+    }
     // At interplanetary distances the system beacon takes over.
     if (point.visible) point.scale.setScalar(17 * THREE.MathUtils.smoothstep(diameter, 0, 5) / pixelsPerUnit);
     for (const clock of clocks) clock.value += dt;

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 type Point = [number, number, number];
+export type Port = { lip: Point; axis: Point; radius: number };
 const steel = 0x919396;
 const carbon = 0x34383c;
 const bronze = 0xad8355;
@@ -9,6 +10,7 @@ const up = new THREE.Vector3(0, 1, 0);
 // Work in the glTFs' metre coordinates, before map scaling. Batch all the
 // stationary parts of an assembly into one indexed, vertex-coloured draw.
 class Fittings {
+  private ports: Port[] = [];
   private positions: number[] = [];
   private normals: number[] = [];
   private colors: number[] = [];
@@ -46,6 +48,7 @@ class Fittings {
       at[1] + direction[1] * t * scale,
       at[2] + direction[2] * t * scale,
     ];
+    if (!direction[0]) this.ports.push({ lip: p(1.63), axis: direction, radius: scale });
     this.tube(p(0), p(0.38), 0.63 * scale, bronze);
     this.tube(p(0.38), p(1.52), 0.44 * scale, carbon, scale, true);
     this.tube(p(1.49), p(1.63), 1.04 * scale, steel, 1.04 * scale, true);
@@ -62,6 +65,7 @@ class Fittings {
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
       vertexColors: true, metalness: 0.72, roughness: 0.36,
     }));
+    mesh.userData.ports = this.ports;
     mesh.name = "flight-hardware";
     return mesh;
   }
@@ -120,8 +124,7 @@ export function flightHardware(id: string) {
     }
   }
   if (id === "PRX-01") {
-    // Ribbed liner inside the existing main engine bell. Keep the throat
-    // dark and unlit while the ship is still being assembled.
+    // Ribbed liner inside the existing main engine bell.
     for (let i = 0; i < 32; i++) {
       const a = i * Math.PI / 16;
       const inner = (x: number, r: number): Point => [x, r * Math.sin(a), r * Math.cos(a)];

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { createTrails, transitSpeed } from "../shaders/transit";
+import { createTrails, starSpectrum, transitSpeed } from "../shaders/transit";
 import { ecliptic } from "./systemMap";
 
 // The star tracker and the galactic dust share the same ecliptic frame.
@@ -146,7 +146,8 @@ function createStars(uniforms: Record<string, THREE.IUniform>) {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */ `
-      uniform float pixelRatio;
+      uniform float pixelRatio, exposure;
+      ${starSpectrum}
       attribute float aMag;
       attribute float aSeed;
       varying vec3 vRadiance;
@@ -155,9 +156,8 @@ function createStars(uniforms: Record<string, THREE.IUniform>) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         gl_PointSize = pixelRatio * (aMag > 2.5 ? 16.0 : 2.4 + aMag * 1.5);
         vMag = aMag;
-        vec3 spectrum = mix(vec3(1.0, 0.68, 0.42), vec3(0.52, 0.74, 1.0), aSeed);
         float power = aMag > 2.5 ? 3.6 : aMag > 1.5 ? 0.92 : aMag > 0.5 ? 0.32 : 0.105;
-        vRadiance = spectrum * power;
+        vRadiance = spectrum(aSeed) * power * (1.0 - 0.74 * exposure);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -184,23 +184,33 @@ export function createStarChart() {
   // shared uniform objects, so one write updates both materials
   const uniforms = {
     reveal: { value: 0 },
+    exposure: { value: 0 },
     // matches the renderer's clamp in initThree
     pixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
   };
   const group = new THREE.Group();
   group.name = "star-chart";
-  const trails = createTrails();
+  const pole = new THREE.Vector3(0.21, 0.16, -1).normalize();
+  const axis = new THREE.Vector3();
+  const stars = createStars(uniforms);
+  const trails = createTrails(stars, pole, uniforms.exposure);
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  group.add(createDome(uniforms), createStars(uniforms), trails);
+  group.add(createDome(uniforms), stars, trails);
+  let angle = 0;
 
   group.userData.setProgress = (progress: number) => {
-    const speed = transitSpeed(progress);
-    trails.visible = !reduced.matches && speed > 0.06;
-    trails.material.uniforms.speed.value = speed;
-    trails.material.uniforms.progress.value = progress;
+    // During the crossing, sweep the sky and galactic dust together.
+    // Both endpoints return exactly to the authored ecliptic frame.
+    const speed = reduced.matches ? 0 : transitSpeed(progress);
+    const exposure = THREE.MathUtils.smoothstep(speed, 0.09, 0.85);
+    uniforms.exposure.value = exposure;
+    trails.visible = exposure > 0.001;
+    if (trails.visible) trails.material.uniforms.height.value = window.innerHeight;
+    angle = (progress - 0.5) * 2.15 * THREE.MathUtils.smoothstep(speed, 0.0, 0.34);
   };
   group.userData.update = (_dt: number, elapsed: number, camera: THREE.Camera) => {
     group.position.copy(camera.position);
+    group.quaternion.setFromAxisAngle(axis.copy(pole).applyQuaternion(camera.quaternion), angle);
     uniforms.reveal.value = THREE.MathUtils.smoothstep(elapsed, 0, 0.85);
   };
   return group;

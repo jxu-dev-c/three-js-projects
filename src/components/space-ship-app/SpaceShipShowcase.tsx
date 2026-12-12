@@ -98,7 +98,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
     const home = sector === 0;
     const mobile = w < MOBILE_BREAKPOINT;
     rig.overviewZoom = mobile
-      ? (home ? 1.05 : sector === 3 ? 0.84 : 0.72)
+      ? (home ? 1.13 : sector === 3 ? 0.84 : 0.72)
       : (home ? 1.25 : sector === 2 ? 1.42 : 1.04);
     const header = document.querySelector(".hud-header")?.getBoundingClientRect().bottom ?? 100;
     const full = document.querySelector(".inspection-tools.is-expanded");

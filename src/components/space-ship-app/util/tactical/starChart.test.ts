@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { eclToGal, galacticLatitude, generateStars, GALACTIC_BASIS, STAR_COUNT } from './starChart';
+import { createStarChart, eclToGal, galacticLatitude, generateStars, GALACTIC_BASIS, STAR_COUNT } from './starChart';
 import { buildSystemLayout, ecliptic } from './systemMap';
 
 // systemMap only needs the label class for markers, not for the layout used here
@@ -39,4 +39,32 @@ test('orients the chart on the real galactic frame', () => {
   // Proxima Centauri sits at galactic latitude -1.9°, right on the plotted equator
   const proxima = buildSystemLayout()[0].au;
   expect(Math.abs(galacticLatitude(proxima)) / DEG).toBeLessThan(3);
+});
+
+test('the exposure uses the same stars and resets on arrival or reduced motion', () => {
+  const media = { matches: false };
+  const original = window.matchMedia;
+  window.matchMedia = () => media as MediaQueryList;
+  try {
+    const chart = createStarChart();
+    const stars = chart.getObjectByName('star-chart-stars') as THREE.Points;
+    const trails = chart.getObjectByName('stellar-exposure') as THREE.Mesh;
+    expect(trails.geometry.attributes.direction.array).toBe(stars.geometry.attributes.position.array);
+    const camera = new THREE.PerspectiveCamera();
+    const frame = (t: number) => {
+      chart.userData.setProgress(t);
+      chart.userData.update(1 / 60, 2, camera);
+      return trails.visible;
+    };
+    expect(frame(0)).toBe(false);
+    expect(frame(0.45)).toBe(true);
+    expect(chart.quaternion.w).toBeLessThan(1);
+    expect(frame(1)).toBe(false);
+    expect(chart.quaternion.w).toBe(1);
+    media.matches = true;
+    expect(frame(0.45)).toBe(false);
+    expect(chart.quaternion.w).toBe(1);
+  } finally {
+    window.matchMedia = original;
+  }
 });

@@ -31,8 +31,8 @@ const data = ['a', 'b'].map(id => ({
 })) as StationData[];
 
 test.each([
-  { build: Moon, radius: 15, id: 'LNA-03', on: 'planet', scale: 1.4 },
-  { build: JupiterPlanet, radius: 3, id: 'JOV-01', on: 'europa', scale: 0.55 },
+  { build: Moon, radius: 15, id: 'LNA-03', on: 'planet', scale: 1.12 },
+  { build: JupiterPlanet, radius: 3, id: 'JOV-01', on: 'europa', scale: 0.42 },
 ])('$id fits both model levels to an unchanged sphere', async ({ build, radius, id, on, scale }) => {
   const site = { ...data[0], id, on, scale, kind: 'surface', lat: 20, lon: 31 };
   const planet = await build({}, [site]);
@@ -144,6 +144,8 @@ test("physical details stay on the near model and inactive sectors hide even poi
   expect(object.getObjectByName('near')!.getObjectByName('flight-hardware')).toBeDefined();
   expect(object.getObjectByName('near')!.getObjectByName('navigation-lights')).toBeDefined();
   expect(object.getObjectByName('far')!.getObjectByName('flight-hardware')).toBeUndefined();
+  expect(object.getObjectByName('near')!.getObjectByName('rcs-jets')).toBeDefined();
+  expect(object.getObjectByName('far')!.getObjectByName('rcs-jets')).toBeUndefined();
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
   object.position.z = -1000;
   rig.setDetail(false);
@@ -153,6 +155,17 @@ test("physical details stay on the near model and inactive sectors hide even poi
   rig.update(0, camera);
   expect(object.visible).toBe(true);
   expect(object.getObjectByName('point')!.visible).toBe(true);
+  const drive = object.getObjectByName('main-drive')!;
+  expect(drive.visible).toBe(false);
+  for (const z of [-160, -10]) {
+    object.position.z = z;
+    rig.update(0.1, camera);
+    expect(drive.visible).toBe(true);
+    const model = object.getObjectByName(z === -160 ? 'far' : 'near')!;
+    expect(model.visible).toBe(true);
+    const lip = new THREE.Vector3(-500, 0, 0);
+    expect(drive.getWorldPosition(new THREE.Vector3()).distanceTo(model.localToWorld(lip))).toBeLessThan(1e-5);
+  }
 });
 
 test('the map reveals only the hovered orbit and clears it during inspection or travel', async () => {

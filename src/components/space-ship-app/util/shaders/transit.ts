@@ -5,50 +5,71 @@ export function transitSpeed(progress: number) {
   return Math.max(0, 1 - Math.abs(2 * progress - 1)) ** 2;
 }
 
-// Short exposure trails on a sparse field of nearby particles. Clip-space
-// projection keeps their vanishing point on the flight axis at every FOV.
-export function createTrails() {
-  const count = 280;
-  const vertices = new Float32Array(count * 6);
-  const ends = new Float32Array(count * 2);
-  for (let i = 0; i < count; i++) {
-    const phi = i * 2.399963;
-    const seed = (i * 0.754878) % 1;
-    for (let j = 0; j < 2; j++) {
-      vertices.set([Math.cos(phi), Math.sin(phi), seed], 6 * i + 3 * j);
-      ends[2 * i + j] = j;
-    }
+export const starSpectrum = /* glsl */ `
+  vec3 spectrum(float seed) {
+    return mix(vec3(1.0, 0.68, 0.42), vec3(0.52, 0.74, 1.0), seed);
   }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
-  geometry.setAttribute("head", new THREE.BufferAttribute(ends, 1));
+`;
+
+// One short strip per catalog star, curled about a common celestial pole.
+// Project the tangent as well as the star so the penumbra is a constant
+// width in CSS pixels, even on the short arcs close to the pole.
+export function createTrails(stars: THREE.Points, pole: THREE.Vector3, exposure: THREE.IUniform<number>) {
+  const strip = new THREE.PlaneGeometry(1, 2, 6, 1).translate(0.5, 0, 0);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setIndex(strip.index);
+  geometry.setAttribute("position", strip.attributes.position);
+  const { position, aMag, aSeed } = stars.geometry.attributes;
+  geometry.setAttribute("direction", new THREE.InstancedBufferAttribute(position.array, 3));
+  geometry.setAttribute("aMag", new THREE.InstancedBufferAttribute(aMag.array, 1));
+  geometry.setAttribute("aSeed", new THREE.InstancedBufferAttribute(aSeed.array, 1));
+  geometry.instanceCount = position.count;
   const material = new THREE.ShaderMaterial({
-    uniforms: { progress: { value: 0 }, speed: { value: 0 } },
+    uniforms: { exposure, pole: { value: pole }, height: { value: window.innerHeight } },
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
     vertexShader: /* glsl */ `
-      attribute float head;
-      uniform float progress;
-      uniform float speed;
-      varying float intensity;
+      uniform float height, exposure;
+      uniform vec3 pole;
+      attribute vec3 direction;
+      attribute float aMag, aSeed;
+      varying vec2 vStrip;
+      varying vec3 color;
+      ${starSpectrum}
       void main() {
-        float z = fract(position.z + progress * (1.6 + 1.2 * position.z));
-        float r = 0.1 + 1.4 * z * z;
-        float aspect = projectionMatrix[0][0] / projectionMatrix[1][1];
-        vec2 xy = position.xy * vec2(aspect, 1.0) * r;
-        gl_Position = vec4(xy * (1.0 + head * speed * 0.125), 0.99996, 1.0);
-        intensity = head * speed * z * (1.0 - smoothstep(0.89, 1.0, z));
+        vec3 head = mat3(modelViewMatrix) * direction;
+        float a = -0.24 * exposure * position.x;
+        vec3 p = head * cos(a) + cross(pole, head) * sin(a) + pole * dot(pole, head) * (1.0 - cos(a));
+        vec3 tangent = cross(pole, p);
+        vec2 projected = p.xy * tangent.z - tangent.xy * p.z;
+        vec2 normal2D = vec2(-projected.y, projected.x) / max(length(projected), 0.001);
+        vec4 clip = projectionMatrix * vec4(p, 1.0);
+        float width = 1.25 + 0.24 * aMag;
+        vec2 ratio = vec2(projectionMatrix[0][0] / projectionMatrix[1][1], 1.0);
+        clip.xy += normal2D * ratio * (2.0 * width * position.y * clip.w / height);
+        gl_Position = clip;
+        vStrip = position.xy;
+        float flux = aMag > 2.5 ? 0.49 : aMag > 1.5 ? 0.21 : aMag > 0.5 ? 0.092 : 0.024;
+        color = spectrum(aSeed) * flux * exposure;
       }
     `,
     fragmentShader: /* glsl */ `
-      varying float intensity;
-      void main() { gl_FragColor = vec4(vec3(0.25, 0.38, 0.53) * intensity, 1.0); }
+      varying vec2 vStrip;
+      varying vec3 color;
+      void main() {
+        float shutter = 1.0 - smoothstep(0.06, 1.0, vStrip.x);
+        float spread = exp(-8.4 * vStrip.y * vStrip.y);
+        gl_FragColor = vec4(color * shutter * spread, 1.0);
+      }
     `,
   });
-  const trails = new THREE.LineSegments(geometry, material);
+  const trails = new THREE.Mesh(geometry, material);
   trails.frustumCulled = false;
   trails.visible = false;
-  trails.name = "transit-trails";
+  trails.renderOrder = -1;
+  trails.name = "stellar-exposure";
   return trails;
 }

@@ -71,7 +71,7 @@ export async function buildStations(
 
   for (const station of data) {
     const surface = station.kind === "surface" ? surfaces[station.on ?? "planet"] : undefined;
-    const objects: THREE.Object3D[] = [];
+    const objects: THREE.Group[] = [];
     const paths: THREE.Object3D[] = [];
     const { root, lift, halfSize } = await stationPrototype(
       station.id, surface ?? surfaces.planet, !!surface, station.scale
@@ -80,7 +80,6 @@ export async function buildStations(
     const make = () => {
       const object = objects.length ? root.clone() : root;
       objects.push(object);
-      models.push({ object, animate: animateModel(object, radius) });
       return object;
     };
 
@@ -123,6 +122,9 @@ export async function buildStations(
         linkUpdates.push(() => { if (link.lines.visible) link.update(); });
       }
     }
+
+    // Create individual animation state only after the fleet has been cloned.
+    for (const object of objects) models.push({ object, animate: animateModel(object, radius) });
 
     const pin = createPin({
       id: station.id,

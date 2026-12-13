@@ -238,21 +238,21 @@ export class CameraRig {
     }
     this.handheldTime += dt;
     const t = this.handheldTime;
-    const gain = THREE.MathUtils.smoothstep(t, 0.3, 1.15);
+    const gain = THREE.MathUtils.smoothstep(t, 0.55, 1.95);
     const camera = this.camera;
     // Limit the displacement to a fraction of the short side, even at 5x.
     const scale = gain / Math.max(camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5]);
-    const breath = Math.sin(1.72 * t + 0.6 * Math.sin(0.87 * t));
-    const sway = Math.sin(1.19 * t + 0.7 * Math.sin(2.1 * t));
-    const offset = scale * this.focus.radius * 0.012;
+    // Keep a slow breathing rhythm and lateral drift, about 6 and 8 seconds
+    // per cycle. Let the camera settle between changes in direction.
+    const breath = Math.sin(1.04 * t + 0.35 * Math.sin(0.54 * t));
+    const sway = Math.sin(0.76 * t + 0.4 * Math.sin(0.37 * t));
+    const offset = scale * this.focus.radius * 0.004;
     camera.translateX(offset * sway);
     camera.translateY(offset * breath);
 
-    // Slow grip corrections and a much smaller, irregular wrist tremor.
-    const tremor = 0.0012 + 0.0006 * Math.sin(3.1 * t);
-    const pitch = 0.011 * breath + 0.003 * Math.sin(6.7 * t) + tremor * Math.sin(41 * t + sway);
-    const yaw = 0.012 * sway + 0.004 * Math.sin(4.3 * t) + tremor * Math.sin(53 * t + breath);
-    const roll = 0.004 * Math.sin(1.57 * t + sway) + 0.0013 * Math.sin(5.4 * t);
+    const pitch = 0.0055 * breath;
+    const yaw = 0.006 * sway;
+    const roll = 0.0014 * Math.sin(0.58 * t + 0.3 * sway);
     camera.quaternion.multiply(this.view.setFromEuler(this.angles.set(scale * pitch, scale * yaw, gain * roll)));
   }
 

@@ -84,10 +84,19 @@ test.each([false, true])("handheld movement stays bounded at high zoom and respe
     for (let i = 0; i < 180; i++) step();
     const still = step();
     media.matches = false;
-    let max = 0;
-    for (let i = 0; i < 360; i++) max = Math.max(max, step().distanceTo(still));
-    expect(max).toBeGreaterThan(0.005);
-    expect(max).toBeLessThan(0.025);
+    let previous = still;
+    let maxDrift = 0, maxStep = 0;
+    for (let i = 0; i < 600; i++) {
+      const current = step();
+      maxDrift = Math.max(maxDrift, current.distanceTo(still));
+      maxStep = Math.max(maxStep, current.distanceTo(previous));
+      previous = current;
+    }
+    // Bound frame-to-frame motion as well as total drift. A fast tremor
+    // can stay inside the framing margin while making thin edges shimmer.
+    expect(maxDrift).toBeGreaterThan(0.004);
+    expect(maxDrift).toBeLessThan(0.008);
+    expect(maxStep).toBeLessThan(0.0003);
     expect(rig.lookTarget.distanceTo(object.position)).toBeLessThan(1e-6);
     media.matches = true;
     expect(step().distanceTo(still)).toBeLessThan(1e-6);

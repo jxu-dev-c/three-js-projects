@@ -1,6 +1,16 @@
 import * as THREE from "three";
 import { CameraRig } from "./cameraRig";
 
+const original = window.matchMedia;
+const media = { matches: true };
+beforeEach(() => {
+  media.matches = true;
+  window.matchMedia = () => media as MediaQueryList;
+});
+afterEach(() => {
+  window.matchMedia = original;
+});
+
 test("fits the off-centre view, magnifies without crossing the hull and resets on exit", () => {
   const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 20000);
   const rig = new CameraRig(camera, new THREE.Vector3(0, 0, -95), new THREE.Vector3());
@@ -52,6 +62,41 @@ test("fits the off-centre view, magnifies without crossing the hull and resets o
     rig.overviewZoom = 1;
     settle();
     expect(camera.zoom).toBeCloseTo(1);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test.each([false, true])("handheld movement stays bounded at high zoom and respects reduced motion (surface %s)", surface => {
+  const clock = jest.spyOn(THREE.Clock.prototype, "getDelta").mockReturnValue(1 / 60);
+  try {
+    const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight);
+    const rig = new CameraRig(camera, new THREE.Vector3(0, 0, 95), new THREE.Vector3());
+    const object = new THREE.Group();
+    object.position.z = 38;
+    const step = () => {
+      rig.update();
+      camera.updateMatrixWorld();
+      return object.position.clone().project(camera);
+    };
+    rig.setFocus({ object, halfSize: new THREE.Vector3(3, 1, 1), radius: 3.5, surface });
+    rig.zoomBy(5);
+    for (let i = 0; i < 180; i++) step();
+    const still = step();
+    media.matches = false;
+    let max = 0;
+    for (let i = 0; i < 360; i++) max = Math.max(max, step().distanceTo(still));
+    expect(max).toBeGreaterThan(0.005);
+    expect(max).toBeLessThan(0.025);
+    expect(rig.lookTarget.distanceTo(object.position)).toBeLessThan(1e-6);
+    media.matches = true;
+    expect(step().distanceTo(still)).toBeLessThan(1e-6);
+    media.matches = false;
+    rig.setFocus(null);
+    for (let i = 0; i < 300; i++) step();
+    const overview = step();
+    for (let i = 0; i < 60; i++) step();
+    expect(step().distanceTo(overview)).toBeLessThan(1e-6);
   } finally {
     clock.mockRestore();
   }

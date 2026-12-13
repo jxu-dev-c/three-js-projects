@@ -84,6 +84,8 @@ export class CameraRig {
   private parallax = new THREE.Vector3();
   private baseDirection = new THREE.Vector3();
   private clock = new THREE.Clock();
+  private reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  private handheldTime = 0;
 
   constructor(
     camera: THREE.PerspectiveCamera,
@@ -227,6 +229,33 @@ export class CameraRig {
     return Math.max((radius * pxPerUnitAtOne) / targetPx, radius * 1.6, 4);
   }
 
+  // Perturb only the rendered pose. Orbit, pan and subsequent flights always
+  // start from the unshaken position and aim point.
+  private handheld(dt: number) {
+    if (!this.focus || this.travel || this.reduced?.matches) {
+      this.handheldTime = 0;
+      return;
+    }
+    this.handheldTime += dt;
+    const t = this.handheldTime;
+    const gain = THREE.MathUtils.smoothstep(t, 0.3, 1.15);
+    const camera = this.camera;
+    // Limit the displacement to a fraction of the short side, even at 5x.
+    const scale = gain / Math.max(camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5]);
+    const breath = Math.sin(1.72 * t + 0.6 * Math.sin(0.87 * t));
+    const sway = Math.sin(1.19 * t + 0.7 * Math.sin(2.1 * t));
+    const offset = scale * this.focus.radius * 0.012;
+    camera.translateX(offset * sway);
+    camera.translateY(offset * breath);
+
+    // Slow grip corrections and a much smaller, irregular wrist tremor.
+    const tremor = 0.0012 + 0.0006 * Math.sin(3.1 * t);
+    const pitch = 0.011 * breath + 0.003 * Math.sin(6.7 * t) + tremor * Math.sin(41 * t + sway);
+    const yaw = 0.012 * sway + 0.004 * Math.sin(4.3 * t) + tremor * Math.sin(53 * t + breath);
+    const roll = 0.004 * Math.sin(1.57 * t + sway) + 0.0013 * Math.sin(5.4 * t);
+    camera.quaternion.multiply(this.view.setFromEuler(this.angles.set(scale * pitch, scale * yaw, gain * roll)));
+  }
+
   update() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
 
@@ -312,5 +341,6 @@ export class CameraRig {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.camera.setViewOffset(w, h, this.shift.x, this.shift.y, w, h);
+    this.handheld(dt);
   }
 }

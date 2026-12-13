@@ -1,9 +1,19 @@
 import * as THREE from "three";
+import { lensGlass } from "./lensGlass";
 
 export interface Focus {
   readonly focusPosition: THREE.Vector3 | null;
   readonly focusRadius: number;
 }
+
+// Circle of confusion in CSS pixels, with a sharp band through the hull.
+const circleOfConfusion = /* glsl */ `
+  float blurRadius() {
+    float z = mix(invClip.x, invClip.y, texture2D(tDepth, vUv).r);
+    float error = abs(focus.x * z - 1.0) - focus.y * z;
+    return clamp(error * focus.z, 0.0, 10.0);
+  }
+`;
 
 // Reuse the opaque scene depth and the existing, occlusion-tested bloom
 // pyramid. This is the final output pass, so labels stay at full sharpness.
@@ -18,6 +28,8 @@ export function createLens(
       tDiffuse: { value: null }, tDepth: { value: depth },
       tHighlights: { value: highlights }, tHaze: { value: haze },
       focus: { value: focus }, axis: { value: axis },
+      sensor: { value: new THREE.Vector2() },
+      tBlur: { value: null }, tGlints: { value: null }, tGlass: { value: lensGlass },
       invClip: { value: new THREE.Vector2(1 / camera.near, 1 / camera.far) },
     },
     vertexShader: /* glsl */ `
@@ -33,47 +45,64 @@ export function createLens(
       uniform vec2 axis, invClip;
       varying vec2 vUv;
 
-      float inverseDepth(vec2 uv) {
-        return mix(invClip.x, invClip.y, texture2D(tDepth, uv).r);
-      }
+      uniform sampler2D tBlur, tGlints, tGlass;
+      uniform vec2 sensor;
+      ${circleOfConfusion}
 
       vec3 defocus(vec3 sharp, vec2 pixel) {
         if (focus.z < 0.01) return sharp;
-        // The circle of confusion grows with the difference in reciprocal
-        // distance. Keep a sharp interval around the whole inspected hull.
-        float z = inverseDepth(vUv);
-        float error = focus.x * z - 1.0;
-        float radius = min(5.0, max(0.0, abs(error) - focus.y * z) * focus.z);
+        float radius = blurRadius();
         if (radius < 0.34) return sharp;
-        vec3 sum = sharp;
-        float weight = 1.0;
+        // Each tap covers a patch of the aperture, so tiny stars resolve
+        // into soft discs instead of noisy clusters of individual samples.
+        vec2 footprint = max(pixel * 0.5, radius / sensor);
+        float level = max(0.0, log2(0.65 * footprint.x * float(textureSize(tBlur, 0).x)));
+        vec4 sum = textureLod(tBlur, vUv, level);
         vec2 tap = vec2(1.0, 0.0);
-        for (int i = 0; i < 7; i++) {
-          vec2 uv = vUv + tap * pixel * radius * sqrt((float(i) + 1.0) / 7.0);
-          // Avoid pulling a sharp foreground silhouette into a distant planet.
-          float gap = (inverseDepth(uv) - z) * focus.x;
-          float w = 1.0 - smoothstep(0.14, 0.46, gap);
-          sum += texture2D(tDiffuse, uv).rgb * w;
-          weight += w;
+        for (int i = 0; i < 8; i++) {
+          vec2 uv = vUv + tap * footprint * sqrt((float(i) + 1.0) / 8.0);
+          sum += textureLod(tBlur, uv, level);
           tap = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * tap;
         }
-        return mix(sharp, sum / weight, smoothstep(0.34, 1.2, radius));
+        return mix(sharp, sum.rgb / max(sum.a, 0.001), smoothstep(0.34, 1.2, radius));
+      }
+
+      vec3 ghost(vec2 uv) {
+        vec2 bounds = min(uv, 1.0 - uv);
+        float fade = smoothstep(0.0, 0.09, min(bounds.x, bounds.y));
+        vec3 peak = texture2D(tHighlights, uv).rgb;
+        vec3 wide = texture2D(tHaze, uv).rgb;
+        return clamp(peak - wide * 0.55, 0.0, 1.0) * fade;
       }
 
       vec3 flare() {
-        // Faint internal reflections on the line through the optical axis.
-        // Sampling only visible highlights makes these disappear in eclipse.
+        // Reflections follow the shifted optical axis. All light sources
+        // come from visible HDR highlights, including the short streaks.
         vec2 offset = axis - vUv;
-        vec2 ghost = axis + 1.58 * offset;
-        vec2 bounds = min(ghost, 1.0 - ghost);
-        float fade = smoothstep(0.0, 0.09, min(bounds.x, bounds.y))
-                   * smoothstep(0.025, 0.15, length(offset));
-        vec3 peak = texture2D(tHighlights, ghost).rgb;
-        vec3 wide = texture2D(tHaze, ghost).rgb;
-        vec3 reflection = max(peak - wide * 0.55, vec3(0.0));
-        vec3 veil = texture2D(tHaze, vUv).rgb;
-        return min(veil, vec3(1.0)) * vec3(0.016, 0.020, 0.027)
-             + min(reflection, vec3(1.0)) * fade * vec3(0.013, 0.026, 0.032);
+        float fade = smoothstep(0.025, 0.15, length(offset));
+        vec3 reflection = ghost(axis + 1.58 * offset) * fade;
+        vec3 veil = min(texture2D(tHaze, vUv).rgb, vec3(1.0));
+        vec3 base = veil * vec3(0.016, 0.020, 0.027) + reflection * vec3(0.013, 0.026, 0.032);
+        if (focus.z < 0.01) return base;
+        vec3 ghosts = reflection * vec3(0.065, 0.18, 0.23)
+                    + ghost(axis + 0.74 * offset) * fade * vec3(0.11, 0.055, 0.028);
+        vec2 stepUV = vec2(10.0 / sensor.x, 0.0);
+        vec3 streak = texture2D(tGlints, vUv).rgb;
+        for (int i = 1; i <= 3; i++) {
+          vec2 d = stepUV * float(i);
+          streak += (texture2D(tGlints, vUv - d).rgb + texture2D(tGlints, vUv + d).rgb)
+                  * (1.0 - float(i) * 0.24);
+        }
+        streak *= vec3(0.048, 0.068, 0.092);
+
+        // Crop a square of glass to the sensor. Marks stay put while the
+        // light illuminating them moves with the scene.
+        vec2 lensUV = 0.5 + (vUv - 0.5) * sensor / max(sensor.x, sensor.y);
+        vec3 marks = texture2D(tGlass, lensUV).rgb;
+        vec3 light = sqrt(veil + ghosts + streak);
+        vec3 scatter = (vec3(0.014, 0.016, 0.020) + 0.62 * light)
+                     * (marks.r + 0.58 * marks.g + marks.b * vec3(0.95, 0.83, 0.68));
+        return base + smoothstep(0.0, 3.0, focus.z) * (ghosts + streak + scatter + 0.07 * veil);
       }
 
       void main() {
@@ -98,20 +127,43 @@ export function createLens(
     depthWrite: false,
   });
 
+  // Exclude sharp pixels before filtering. Premultiplying coverage keeps
+  // bright rails and antennas out of the sky even at coarse mip levels.
+  const { tDepth, invClip } = material.uniforms;
+  const prefilter = new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: { value: null }, tDepth, invClip, focus: { value: focus } },
+    vertexShader: material.vertexShader,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse, tDepth;
+      uniform vec3 focus;
+      uniform vec2 invClip;
+      varying vec2 vUv;
+      ${circleOfConfusion}
+      void main() {
+        float coverage = smoothstep(0.2, 1.8, blurRadius());
+        gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb, 1.0) * coverage;
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+
   const update = (dt: number, subject?: Focus) => {
+    material.uniforms.sensor.value.set(window.innerWidth, window.innerHeight);
     const projection = camera.projectionMatrix.elements;
     axis.set(0.5 - projection[8] / 2, 0.5 - projection[9] / 2);
     let aperture = 0;
     if (subject?.focusPosition) {
       const range = -point.copy(subject.focusPosition).applyMatrix4(camera.matrixWorldInverse).z;
       if (range > camera.near) {
-        focus.x = range;
-        focus.y = subject.focusRadius * 0.9;
-        // Scale the blur in sensor pixels and ease into focus on approach.
-        aperture = Math.min(2.8, (0.8 + 0.35 * camera.zoom) * Math.min(window.devicePixelRatio, 2));
+        // Pull focus in reciprocal distance as the camera closes in. Never
+        // refocus on a piece of debris crossing the centre of the frame.
+        focus.x = focus.z < 0.01 ? range : 1 / THREE.MathUtils.damp(1 / focus.x, 1 / range, 7, dt);
+        focus.y = subject.focusRadius * 0.25;
+        aperture = Math.min(7, 3.4 + 1.25 * camera.zoom);
       }
     }
     focus.z = THREE.MathUtils.damp(focus.z, aperture, 8, dt);
   };
-  return { material, update };
+  return { prefilter, material, update, get active() { return focus.z >= 0.01; } };
 }

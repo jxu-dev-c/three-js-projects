@@ -84,6 +84,8 @@ export class CameraRig {
   private parallax = new THREE.Vector3();
   private baseDirection = new THREE.Vector3();
   private clock = new THREE.Clock();
+  private reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  private handheldTime = 0;
 
   constructor(
     camera: THREE.PerspectiveCamera,
@@ -227,6 +229,33 @@ export class CameraRig {
     return Math.max((radius * pxPerUnitAtOne) / targetPx, radius * 1.6, 4);
   }
 
+  // Perturb only the rendered pose. Orbit, pan and subsequent flights always
+  // start from the unshaken position and aim point.
+  private handheld(dt: number) {
+    if (!this.focus || this.travel || this.reduced?.matches) {
+      this.handheldTime = 0;
+      return;
+    }
+    this.handheldTime += dt;
+    const t = this.handheldTime;
+    const gain = THREE.MathUtils.smoothstep(t, 0.55, 1.95);
+    const camera = this.camera;
+    // Limit the displacement to a fraction of the short side, even at 5x.
+    const scale = gain / Math.max(camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5]);
+    // Keep a slow breathing rhythm and lateral drift, about 6 and 8 seconds
+    // per cycle. Let the camera settle between changes in direction.
+    const breath = Math.sin(1.04 * t + 0.35 * Math.sin(0.54 * t));
+    const sway = Math.sin(0.76 * t + 0.4 * Math.sin(0.37 * t));
+    const offset = scale * this.focus.radius * 0.004;
+    camera.translateX(offset * sway);
+    camera.translateY(offset * breath);
+
+    const pitch = 0.0055 * breath;
+    const yaw = 0.006 * sway;
+    const roll = 0.0014 * Math.sin(0.58 * t + 0.3 * sway);
+    camera.quaternion.multiply(this.view.setFromEuler(this.angles.set(scale * pitch, scale * yaw, gain * roll)));
+  }
+
   update() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
 
@@ -312,5 +341,6 @@ export class CameraRig {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.camera.setViewOffset(w, h, this.shift.x, this.shift.y, w, h);
+    this.handheld(dt);
   }
 }

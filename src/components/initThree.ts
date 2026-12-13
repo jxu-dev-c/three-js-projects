@@ -54,6 +54,7 @@ export const initThree = async ({
 
   let composer: EffectComposer | null = null;
   let glow: UnrealBloomPass | undefined;
+  let prefilter: ShaderPass | undefined;
   let optics: ReturnType<typeof createLens> | undefined;
   if (bloom) {
     composer = new EffectComposer(renderer);
@@ -70,6 +71,18 @@ export const initThree = async ({
       glow.renderTargetsVertical[3].texture, camera);
     const output = new ShaderPass(optics.material);
     output.needsSwap = false;
+
+    // The scene and bloom never swap buffers. Reuse the spare HDR target
+    // for defocus without replacing the original scene or its depth.
+    const blur = composer.writeBuffer;
+    blur.depthBuffer = false;
+    blur.texture.generateMipmaps = true;
+    blur.texture.minFilter = THREE.LinearMipmapLinearFilter;
+    output.uniforms.tBlur.value = blur.texture;
+    output.uniforms.tGlints.value = glow.renderTargetsVertical[1].texture;
+    prefilter = new ShaderPass(optics.prefilter);
+    prefilter.needsSwap = false;
+    composer.addPass(prefilter);
     composer.addPass(output);
   }
 
@@ -104,6 +117,8 @@ export const initThree = async ({
     }
     if (composer) {
       optics?.update(dt, lens);
+      // Compile and allocate once on the first frame, before a user clicks.
+      if (prefilter && optics) prefilter.enabled = elapsed === 0 || optics.active;
       composer.render(dt);
     } else {
       renderer.render(scene, camera);

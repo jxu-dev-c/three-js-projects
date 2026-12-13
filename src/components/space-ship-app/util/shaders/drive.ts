@@ -30,6 +30,17 @@ function glowMaterial() {
         float r2 = dot(offset, offset);
         vec3 core = vec3(0.92, 1.72, 2.8) * exp(-r2 * 12.0);
         vec3 halo = vec3(0.06, 0.22, 0.64) * exp(-r2 * 5.2);
+        #ifndef USE_INSTANCING
+          // A thin hot annulus normal to the bell axis. Its projected ellipse
+          // narrows with the sight line and disappears behind the metal lip.
+          vec3 view = normalize(ray);
+          float facing = abs(view.x);
+          vec2 throat = surface.yz - view.yz * surface.x * sign(view.x) / max(facing, 0.001);
+          float ring = (length(throat) - 0.455) * 19.0;
+          float rim = exp(-ring * ring) * smoothstep(0.04, 0.38, facing);
+          core *= 1.36;
+          halo += vec3(0.25, 0.89, 1.72) * rim;
+        #endif
         gl_FragColor = vec4((core + halo) * power * (1.0 - smoothstep(0.6, 1.0, r2)), 1.0);
       }
     `,

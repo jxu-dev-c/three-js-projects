@@ -15,16 +15,22 @@ class Fittings {
   private positions: number[] = [];
   private normals: number[] = [];
   private colors: number[] = [];
+  private uv: number[] = [];
   private indices: number[] = [];
 
   private add(geometry: THREE.BufferGeometry, color: number) {
-    const { position, normal } = geometry.attributes;
+    const { position, normal, uv } = geometry.attributes;
+    // Reuse the corresponding PBR tile. The vertex tint supplies pigment,
+    // so even the moving nozzle assemblies share the ship's two data maps.
+    const tile = color === bronze ? 7 : color === steel ? 2 : 1;
     const offset = this.positions.length / 3;
     const tint = new THREE.Color(color);
     for (let i = 0; i < position.count; i++) {
       this.positions.push(position.getX(i), position.getY(i), position.getZ(i));
       this.normals.push(normal.getX(i), normal.getY(i), normal.getZ(i));
       this.colors.push(tint.r, tint.g, tint.b);
+      this.uv.push((tile % 4 + .06 + .88 * uv.getX(i)) / 4,
+        (Math.floor(tile / 4) + .06 + .88 * uv.getY(i)) / 4);
     }
     const indices = geometry.index!;
     for (let i = 0; i < indices.count; i++) this.indices.push(offset + indices.getX(i));
@@ -36,7 +42,7 @@ class Fittings {
 
   tube(a: Point, b: Point, r: number, color = steel, end = r, open = false) {
     const axis = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
-    const geo = new THREE.CylinderGeometry(end, r, axis.length(), 10, 1, open);
+    const geo = new THREE.CylinderGeometry(end, r, axis.length(), open ? 16 : 10, 1, open);
     const center = new THREE.Vector3(...a).addScaledVector(axis, 0.5);
     geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, axis.normalize()));
     this.add(geo.translate(center.x, center.y, center.z), color);
@@ -58,15 +64,21 @@ class Fittings {
     return port;
   }
 
-  finish() {
+  finish(hull?: THREE.MeshStandardMaterial) {
     if (!this.indices.length) return;
     const geo = new THREE.BufferGeometry();
     geo.setIndex(this.indices);
     geo.setAttribute("position", new THREE.Float32BufferAttribute(this.positions, 3));
     geo.setAttribute("normal", new THREE.Float32BufferAttribute(this.normals, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
     geo.setAttribute("color", new THREE.Float32BufferAttribute(this.colors, 3));
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-      vertexColors: true, metalness: 0.72, roughness: 0.36,
+      vertexColors: true,
+      normalMap: hull?.normalMap ?? null,
+      metalnessMap: hull?.metalnessMap ?? null,
+      roughnessMap: hull?.roughnessMap ?? null,
+      metalness: hull?.metalnessMap ? 1 : 0.72,
+      roughness: hull?.roughnessMap ? 0.89 : 0.36,
     }));
     mesh.userData.ports = this.ports;
     mesh.userData.drives = this.drives;
@@ -75,7 +87,7 @@ class Fittings {
   }
 }
 
-export function flightHardware(id: string) {
+export function flightHardware(id: string, hull?: THREE.MeshStandardMaterial) {
   const parts = new Fittings();
   for (const side of [-1, 1]) {
     if (id === "PRX-01") {
@@ -161,5 +173,5 @@ export function flightHardware(id: string) {
       });
     }
   }
-  return parts.finish();
+  return parts.finish(hull);
 }

@@ -6,6 +6,7 @@ import { attitudeControl } from "../model/attitude";
 import { createDrive, drivePower, satelliteDrives } from "../shaders/drive";
 import { navigationLights } from "../model/navigationLights";
 import { terrain } from "../model/terrain";
+import { yardArc } from "../model/yardArc";
 import { lightHull } from "../shaders/fleetLight";
 import type { Surface } from "./stations";
 
@@ -97,8 +98,9 @@ export async function stationPrototype(id: string, body: Surface, landed: boolea
   // Detail is attached after the framing and support calculations. Keep the
   // existing inspection bounds and the streamed low models unchanged.
   const equip = (model: THREE.Object3D, key: string) => {
-    const hardware = flightHardware(key);
-    const lights = navigationLights(key);
+    const hull = model.getObjectByProperty("isMesh", true) as THREE.Mesh | undefined;
+    const hardware = flightHardware(key, hull?.material as THREE.MeshStandardMaterial | undefined);
+    const lights = navigationLights(key, model.userData.openBerths);
     if (hardware) model.add(hardware);
     if (lights) model.add(lights);
   };
@@ -108,6 +110,7 @@ export async function stationPrototype(id: string, body: Surface, landed: boolea
     if (shuttle) equip(shuttle, "LNA-02A");
   }
   const drive = id === "PRX-01" ? createDrive() : undefined;
+  const arc = id === "STN-03" ? yardArc() : undefined;
   const offset = bounds.getCenter(new THREE.Vector3()).multiplyScalar(-units);
   const lift = landed ? -offset.y : 0;
   for (const group of [near, far]) {
@@ -118,9 +121,13 @@ export async function stationPrototype(id: string, body: Surface, landed: boolea
         object.castShadow = object.receiveShadow = true;
         lightHull(object.material, body, id, drive && {
           frame: group.matrixWorld, power: drive.material.uniforms.power,
-        });
+        }, arc && group === near ? { frame: near.matrixWorld, source: arc.source } : undefined);
       }
     });
+  }
+  if (arc) {
+    near.add(arc.sparks);
+    near.userData.updateArc = arc.update;
   }
   if (landed) {
     near.add(terrain(body.radius / units, bounds.getCenter(new THREE.Vector3()), size.x, id === "JOV-01"));
@@ -180,6 +187,7 @@ export function animateModel(root: THREE.Group, radius: number) {
         near.quaternion.copy(rcs.rotation);
       }
     }
+    near.userData.updateArc?.(dt, near.visible && !reduced?.matches);
     if (drive) {
       drive.visible = !point.visible;
       burnTime += dt;
@@ -188,6 +196,7 @@ export function animateModel(root: THREE.Group, radius: number) {
     }
     // At interplanetary distances the system beacon takes over.
     if (point.visible) point.scale.setScalar(17 * THREE.MathUtils.smoothstep(diameter, 0, 5) / pixelsPerUnit);
+    if (reduced?.matches) return;
     for (const clock of clocks) clock.value += dt;
     for (const rotor of rotors) rotor.node.rotation[rotor.axis] += dt * rotor.speed;
   };

@@ -25,3 +25,50 @@ export function updateSunlight(light: THREE.DirectionalLight, star: THREE.Vector
   light.shadow.bias = -light.shadow.normalBias / (far - camera.near);
   camera.updateProjectionMatrix();
 }
+
+// Three calls scene.onBeforeRender after updating world matrices and before
+// drawing the shadow map. Orbiting the camera does not move the sun or the
+// inspected structure. Cache only rigid casters (the debris instances are
+// placed once), invalidating on a moving part, a hidden part or an LOD swap.
+export function inspectionShadows(scene: THREE.Scene, light: THREE.DirectionalLight, rig: Pick<CameraRig, "inspecting">) {
+  const casters: { object: THREE.Object3D; transform: THREE.Matrix4 }[] = [];
+  const source = new THREE.Matrix4();
+  const target = new THREE.Matrix4();
+  const projection = new THREE.Matrix4();
+  let previousCount = -1;
+  let count = 0;
+  let changed = false;
+
+  const check = (object: THREE.Object3D) => {
+    if (!object.castShadow) return;
+    const last = casters[count++];
+    if (!last) {
+      casters.push({ object, transform: object.matrixWorld.clone() });
+    } else if (last.object !== object || !last.transform.equals(object.matrixWorld)) {
+      last.object = object;
+      last.transform.copy(object.matrixWorld);
+      changed = true;
+    }
+  };
+
+  return () => {
+    const shadow = light.shadow;
+    if (!rig.inspecting) {
+      previousCount = -1;
+      shadow.autoUpdate = true;
+      return;
+    }
+    count = 0;
+    changed = false;
+    scene.traverseVisible(check);
+    shadow.autoUpdate = changed || previousCount !== count || !shadow.map ||
+      !source.equals(light.matrixWorld) || !target.equals(light.target.matrixWorld) ||
+      !projection.equals(shadow.camera.projectionMatrix);
+    if (shadow.autoUpdate) {
+      source.copy(light.matrixWorld);
+      target.copy(light.target.matrixWorld);
+      projection.copy(shadow.camera.projectionMatrix);
+      previousCount = count;
+    }
+  };
+}

@@ -456,9 +456,15 @@ body {
   outline: none;
 }
 
+/* The parent plane already transitions in 3D. Fade the text without
+   allocating another filtered surface when switching inspection targets. */
+@keyframes revealBriefing {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 .briefing__body {
   padding: 0 0 var(--s-5) 28px;
-  animation: fadeIn 0.6s ease-out;
+  animation: revealBriefing 0.6s ease-out;
 }
 .briefing__coords {
   margin: 0 0 var(--s-2);

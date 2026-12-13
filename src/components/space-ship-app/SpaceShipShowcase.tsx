@@ -29,7 +29,7 @@ import {
   transitDuration,
 } from "./util/tactical/systemMap";
 import { preparePlanet, warmScene } from "./util/tactical/preparation";
-import { updateSunlight } from "./util/tactical/sunlight";
+import { inspectionShadows, updateSunlight } from "./util/tactical/sunlight";
 import { createLazyPlanet, PLANET_LOADED_EVENT } from "./util/tactical/lazyPlanet";
 import { createFlyby } from "./util/model/flyby";
 import { createStarChart } from "./util/tactical/starChart";
@@ -218,6 +218,7 @@ export default function SpaceShipShowcase(props: IAppProps) {
         light.castShadow = true;
         light.shadow.mapSize.set(1536, 1536);
         scene.add(light, light.target);
+        scene.onBeforeRender = inspectionShadows(scene, light, rig);
         const updateLight = () => {
           const { from, to } = starsRef.current;
           updateSunlight(light, rig.progress < 0.5 ? from : to, rig);
@@ -370,8 +371,10 @@ export default function SpaceShipShowcase(props: IAppProps) {
   }, [activeMesh, isInited]);
 
   React.useLayoutEffect(() => {
+    // Both sets of insets are measured together. Opening a site only selects
+    // the focus insets, so it doesn't need a synchronous layout of the new panel.
     if (isInited) updateFramingInsets();
-  }, [expanded, focusedId, activeMesh, isInited]);
+  }, [expanded, activeMesh, isInited]);
 
   // Site focus and camera framing
   React.useLayoutEffect(() => {

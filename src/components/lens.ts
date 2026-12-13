@@ -8,7 +8,8 @@ export interface Focus {
 // Reuse the opaque scene depth and the existing, occlusion-tested bloom
 // pyramid. This is the final output pass, so labels stay at full sharpness.
 export function createLens(
-  depth: THREE.DepthTexture, highlights: THREE.Texture, haze: THREE.Texture, camera: THREE.PerspectiveCamera
+  depth: THREE.DepthTexture, bloom: THREE.Texture,
+  highlights: THREE.Texture, haze: THREE.Texture, camera: THREE.PerspectiveCamera
 ) {
   const focus = new THREE.Vector3();
   const axis = new THREE.Vector2();
@@ -16,7 +17,7 @@ export function createLens(
   const material = new THREE.ShaderMaterial({
     uniforms: {
       tDiffuse: { value: null }, tDepth: { value: depth },
-      tHighlights: { value: highlights }, tHaze: { value: haze },
+      tBloom: { value: bloom }, tHighlights: { value: highlights }, tHaze: { value: haze },
       focus: { value: focus }, axis: { value: axis },
       invClip: { value: new THREE.Vector2(1 / camera.near, 1 / camera.far) },
     },
@@ -28,7 +29,7 @@ export function createLens(
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform sampler2D tDiffuse, tDepth, tHighlights, tHaze;
+      uniform sampler2D tDiffuse, tDepth, tBloom, tHighlights, tHaze;
       uniform vec3 focus;
       uniform vec2 axis, invClip;
       varying vec2 vUv;
@@ -86,7 +87,9 @@ export function createLens(
         vec2 delta = tangent * pixel * 0.65;
         vec3 edges = texture2D(tDiffuse, vUv - delta).rgb + texture2D(tDiffuse, vUv + delta).rgb;
         hdr = mix(hdr, 0.5 * edges, 0.37 * smoothstep(0.05, 0.43, length(slope)));
-        hdr = defocus(hdr, pixel) + flare();
+        // Scatter light after focus filtering so small lamps retain bright
+        // cores without blurring the lens halo twice.
+        hdr = defocus(hdr, pixel) + texture2D(tBloom, vUv).rgb + flare();
         luma = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
         vec3 balance = mix(vec3(0.96, 1.0, 1.06), vec3(1.02, 1.0, 0.99), smoothstep(0.0, 0.62, luma));
         gl_FragColor = vec4(mix(hdr, vec3(luma), 0.045) * balance, 1.0);

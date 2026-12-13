@@ -10,7 +10,9 @@ test.each(["PRX-01", "STN-01", "STN-03", "LNA-01", "LNA-02A", "JOV-02"])(
   "%s batches the additional fittings with valid indices and normals", id => {
     const fittings = flightHardware(id)!;
     const geometry = fittings.geometry;
-    const { position, normal, color } = geometry.attributes;
+    const { position, normal, color, uv } = geometry.attributes;
+    expect(uv.count).toBe(position.count);
+    expect(uv.array.every(value => value >= 0 && value <= 1)).toBe(true);
     expect(geometry.groups).toHaveLength(0);
     expect(position.count).toBe(normal.count);
     expect(position.count).toBe(color.count);

@@ -16,11 +16,11 @@ TODO: Copy Updates
 
 ## Cosmodyn fleet
 
-The 11 textured models and their shared loader live in [space_object_assets/web](space_object_assets/web/). Webpack emits both Meshopt levels and their shared textures into `dist/fleet`. The shipyard includes the transport hull and the transfer hub includes a docked shuttle.
+The 11 textured models and their shared loader live in [space_object_assets/web](space_object_assets/web/). Webpack emits both Meshopt levels and four shared material maps into `dist/fleet`. The near models also use individual occlusion and illumination maps. The shipyard includes the transport hull and the transfer hub includes a docked shuttle. See the [inspection renders and frame measurements](docs/asset-review/inspection/README.md).
 
 Hover over a site to reveal its orbit and status. Click a site or its label to inspect it. Drag to orbit, scroll or pinch to zoom, and use Shift-drag, right-drag or a two-finger gesture to pan while zoomed in. **Hide Info** expands the viewport. **Reset View** restores the initial camera. Press Escape to return to the map.
 
-After `npm run build`, run `python3 scripts/benchmark-fleet.py` with Python Playwright and Chrome installed. Keep the Chrome window visible on a high-refresh display. The script serves build files from disk through Playwright and samples animation frame intervals after loading. It reports average FPS, 95th percentile and longest frame times, and the number of frames over 20 ms.
+After `npm run build`, run `python3 scripts/benchmark-fleet.py --strict` with Python Playwright and Chrome installed. The test runs headlessly. Headless Chrome may cap its animation clock at 60 Hz even on a high-refresh display. Add `--uncapped` to measure rendering throughput without the virtual refresh limit. The script reads the build from disk and samples animation intervals from the first frame with a mounted canvas. It covers all nine sites, 5× zoom, orbit, pan, reset and travel. Strict mode fails on any interval of 1000/90 ms or longer. Use `--full-hd` for 1920 × 1080 at 1× instead of the default 1440 × 900 at 2×.
 
 ## Available Scripts
 

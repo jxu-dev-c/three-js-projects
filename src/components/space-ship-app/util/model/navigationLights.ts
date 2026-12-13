@@ -20,14 +20,24 @@ const lamps: Record<string, Lamp[]> = {
   "JOV-02": [[-3.2, 1.55, 0, white]],
 };
 
-export function navigationLights(id: string) {
+export function navigationLights(id: string, openBerths: number[][] = []) {
   if (!lamps[id]) return;
   const points = new THREE.BufferGeometry();
   const colors: number[] = [];
-  points.setFromPoints(lamps[id].map(([x, y, z, color]) => {
+  const positions = lamps[id].map(([x, y, z, color]) => {
     colors.push(...new THREE.Color(color).toArray(), color === white ? 1 : 0);
     return new THREE.Vector3(x, y, z);
-  }));
+  });
+  // The four approach lamps sit on the raised pads beside the pressure
+  // collar. The shuttle's occupied berth keeps only its own running lights.
+  for (const [x, y, z] of openBerths) {
+    for (const sign of [-1, 1]) {
+      positions.push(new THREE.Vector3(x + sign * 4.185, y + 0.015, z),
+        new THREE.Vector3(x, y + 0.015, z + sign * 4.185));
+      colors.push(0.16, 0.85, 0.73, 2, 0.16, 0.85, 0.73, 2);
+    }
+  }
+  points.setFromPoints(positions);
   points.setAttribute("lamp", new THREE.Float32BufferAttribute(colors, 4));
   const material = new THREE.ShaderMaterial({
     transparent: true,
@@ -45,9 +55,12 @@ export function navigationLights(id: string) {
       void main() {
         float t = mod(seconds, 2.4);
         float flash = 1.0 - smoothstep(0.025, 0.092, min(abs(t - 0.2), abs(t - 0.41)));
-        radiance = lamp.rgb * mix(1.0, 0.04 + 1.9 * flash, lamp.w);
+        float strobe = float(lamp.w == 1.0);
+        float approach = float(lamp.w == 2.0);
+        float guide = 0.53 + 0.3 * cos(seconds * 2.3);
+        radiance = lamp.rgb * mix(mix(1.0, 0.04 + 1.9 * flash, strobe), guide, approach);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = (13.0 + 6.0 * flash * lamp.w) * pixelRatio;
+        gl_PointSize = (13.0 + 6.0 * flash * strobe - 4.0 * approach) * pixelRatio;
       }
     `,
     fragmentShader: /* glsl */ `

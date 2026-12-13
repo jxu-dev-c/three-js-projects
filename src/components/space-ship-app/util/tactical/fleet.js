@@ -1,4 +1,4 @@
-import { createFleet, dock } from "../../../../../space_object_assets/web/fleet.mjs";
+import { berths, createFleet, dock } from "../../../../../space_object_assets/web/fleet.mjs";
 
 // Resolve glTF's relative buffer and atlas URLs through the same hashed webpack
 // manifest in development and production. Only requested files are downloaded.
@@ -11,6 +11,10 @@ export async function loadAssembly(id, low) {
     fleet.load(id, low),
     companion && fleet.load(companion, low),
   ]);
-  if (part) main.add(id === "LNA-02" ? dock(part, 1) : part);
+  if (part && id === "LNA-02") {
+    const occupied = 1;
+    main.add(dock(part, occupied));
+    if (!low) main.userData.openBerths = berths.filter((_, index) => index !== occupied);
+  } else if (part) main.add(part);
   return main;
 }
